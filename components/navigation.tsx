@@ -21,9 +21,9 @@ import {
   Bot,
   Wifi,
   WifiOff,
-  Sparkles,
   ChevronRight,
 } from "lucide-react";
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
@@ -208,9 +208,12 @@ export function Sidebar() {
             className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-muted transition-colors group"
           >
             {user?.photoURL ? (
-              <img
+              <Image
                 src={user.photoURL}
                 alt="avatar"
+                width={32}
+                height={32}
+                unoptimized
                 className="w-8 h-8 rounded-lg object-cover border border-border"
               />
             ) : (

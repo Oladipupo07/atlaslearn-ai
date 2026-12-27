@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
 import { generateOfflineReportCard } from '@/lib/offline-engine';
+import { applyRateLimit } from '@/lib/rate-limit';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY || "mock-key",
@@ -17,6 +18,9 @@ function hasValidGeminiKey(): boolean {
 }
 
 export async function POST(req: Request) {
+  const limited = applyRateLimit(req, { namespace: "report", limit: 10, windowMs: 60_000 });
+  if (limited) return limited;
+
   let stats: Parameters<typeof generateOfflineReportCard>[0] | null = null;
   try {
     const safeStats: Parameters<typeof generateOfflineReportCard>[0] = (await req.json()) ?? {};

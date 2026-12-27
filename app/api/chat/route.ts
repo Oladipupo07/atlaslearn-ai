@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
+import { applyRateLimit } from '@/lib/rate-limit';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY || "mock-key",
 });
 
 export async function POST(req: Request) {
+  const limited = applyRateLimit(req, { namespace: "chat", limit: 20, windowMs: 60_000 });
+  if (limited) return limited;
+
   try {
     const { messages } = await req.json();
 

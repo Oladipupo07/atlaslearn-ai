@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
 import { getOfflineQuizQuestions, type QuizQuestion } from '@/lib/offline-engine';
+import { applyRateLimit } from '@/lib/rate-limit';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY || "mock-key",
@@ -17,6 +18,9 @@ function hasValidGeminiKey(): boolean {
 }
 
 export async function GET(req: Request) {
+  const limited = applyRateLimit(req, { namespace: "quiz", limit: 15, windowMs: 60_000 });
+  if (limited) return limited;
+
   const { searchParams } = new URL(req.url);
   const difficulty = searchParams.get("difficulty") || "Mixed";
   const count = Math.max(5, Math.min(15, Number(searchParams.get("count") || 10)));

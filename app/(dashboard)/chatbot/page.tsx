@@ -9,9 +9,10 @@ import { cn } from "@/lib/utils";
 import { useGamification } from "@/contexts/GamificationContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useStreak } from "@/contexts/StreakContext";
-import { doc, getDoc, collection, onSnapshot, query, orderBy } from "firebase/firestore";
+import { doc, collection, onSnapshot } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { generateOfflineCoachReply } from "@/lib/offline-engine";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -114,7 +115,7 @@ export default function ChatbotPage() {
     queueMicrotask(() => {
       setMounted(true);
       try {
-        const savedChat = localStorage.getItem("atlaslearn_chat_history");
+        const savedChat = getScopedItem("atlaslearn_chat_history", user?.uid);
         if (savedChat) {
           const parsed = JSON.parse(savedChat) as { id: string; role: "user" | "assistant"; content: string; timestamp: string }[];
           if (parsed.length > 0) {
@@ -128,26 +129,26 @@ export default function ChatbotPage() {
         }
       } catch {}
     });
-  }, []);
+  }, [user?.uid]);
 
   // Save chat history locally
   useEffect(() => {
     if (!mounted) return;
     try {
-      localStorage.setItem("atlaslearn_chat_history", JSON.stringify(messages.slice(-30)));
+      setScopedItem("atlaslearn_chat_history", JSON.stringify(messages.slice(-30)), user?.uid);
     } catch {}
-  }, [messages, mounted]);
+  }, [messages, mounted, user?.uid]);
 
   // Fetch real-time budget, roadmap and report card info for coaching context
   useEffect(() => {
     if (!mounted) return;
 
     // Always load local stats first
-    const si = localStorage.getItem("atlaslearn_income");
-    const sg = localStorage.getItem("atlaslearn_goal");
-    const se = localStorage.getItem("atlaslearn_expenses");
-    const rm = localStorage.getItem("atlaslearn_roadmap");
-    const rh = localStorage.getItem("atlaslearn_report_history");
+    const si = getScopedItem("atlaslearn_income", user?.uid);
+    const sg = getScopedItem("atlaslearn_goal", user?.uid);
+    const se = getScopedItem("atlaslearn_expenses", user?.uid);
+    const rm = getScopedItem("atlaslearn_roadmap", user?.uid);
+    const rh = getScopedItem("atlaslearn_report_history", user?.uid);
 
     queueMicrotask(() => {
       if (si) setIncome(Number(si));

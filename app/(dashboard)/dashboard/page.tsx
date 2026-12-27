@@ -16,7 +16,6 @@ import {
   TrendingDown,
   PiggyBank,
   Flame,
-  Activity,
   Map,
   ClipboardList,
   Bot,
@@ -25,17 +24,16 @@ import {
   Check,
   ArrowRight,
   BookOpen,
-  Star,
   ShieldAlert,
-  Sparkles,
   ArrowUpRight,
   Building2,
 } from "lucide-react";
 import { BankingEngine } from "@/lib/banking-service";
 import { LinkedBankAccount } from "@/types/banking";
-import { useGamification, getLevelFromXP } from "@/contexts/GamificationContext";
+import { useGamification } from "@/contexts/GamificationContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useStreak } from "@/contexts/StreakContext";
+import { getScopedItem, listScopedBudgetDates } from "@/lib/storage";
 import { doc, collection, onSnapshot, query, orderBy } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import Link from "next/link";
@@ -75,7 +73,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const { user, isGuest, guestName } = useAuth();
   const { streak } = useStreak();
-  const { progress, challenge, completeChallenge } = useGamification();
+  const { challenge, completeChallenge } = useGamification();
 
   // Firestore & LocalStorage sync states
   const [income, setIncome] = useState(0);
@@ -93,42 +91,47 @@ export default function DashboardPage() {
   const [dailyTip, setDailyTip] = useState("");
 
   useEffect(() => {
-    setMounted(true);
     const day = new Date().getDate();
-    setDailyTip(DAILY_TIPS[day % DAILY_TIPS.length]);
-    setLinkedAccounts(BankingEngine.getLinkedAccounts());
-  }, []);
+    const accounts = BankingEngine.getLinkedAccounts(user?.uid);
+    queueMicrotask(() => {
+      setMounted(true);
+      setDailyTip(DAILY_TIPS[day % DAILY_TIPS.length]);
+      setLinkedAccounts(accounts);
+    });
+  }, [user?.uid]);
 
   // Fetch all user statistics & assets from LocalStorage first, then Firestore if online
   useEffect(() => {
     if (!mounted) return;
 
-    const si = localStorage.getItem("atlaslearn_income");
-    const sp = localStorage.getItem("atlaslearn_income_period");
-    const sg = localStorage.getItem("atlaslearn_goal");
-    const se = localStorage.getItem("atlaslearn_expenses");
-    const rm = localStorage.getItem("atlaslearn_roadmap");
-    const rh = localStorage.getItem("atlaslearn_report_history");
+    const si = getScopedItem("atlaslearn_income", user?.uid);
+    const sp = getScopedItem("atlaslearn_income_period", user?.uid);
+    const sg = getScopedItem("atlaslearn_goal", user?.uid);
+    const se = getScopedItem("atlaslearn_expenses", user?.uid);
+    const rm = getScopedItem("atlaslearn_roadmap", user?.uid);
+    const rh = getScopedItem("atlaslearn_report_history", user?.uid);
 
-    if (si) setIncome(Number(si));
-    if (sp) setIncomePeriod(sp);
-    if (sg) setSavingsGoal(Number(sg));
-    if (se) {
-      try {
-        setExpenses(JSON.parse(se));
-      } catch {}
-    }
-    if (rm) {
-      try {
-        setRoadmap(JSON.parse(rm));
-      } catch {}
-    }
-    if (rh) {
-      try {
-        const history = JSON.parse(rh);
-        if (history.length > 0) setLatestReport(history[history.length - 1]);
-      } catch {}
-    }
+    queueMicrotask(() => {
+      if (si) setIncome(Number(si));
+      if (sp) setIncomePeriod(sp);
+      if (sg) setSavingsGoal(Number(sg));
+      if (se) {
+        try {
+          setExpenses(JSON.parse(se));
+        } catch {}
+      }
+      if (rm) {
+        try {
+          setRoadmap(JSON.parse(rm));
+        } catch {}
+      }
+      if (rh) {
+        try {
+          const history = JSON.parse(rh);
+          if (history.length > 0) setLatestReport(history[history.length - 1]);
+        } catch {}
+      }
+    });
 
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       const budgetRef = doc(firestore, "budgets", user.uid);
@@ -215,7 +218,7 @@ export default function DashboardPage() {
       }
     }
 
-    setNotifications(list.slice(0, 2));
+    queueMicrotask(() => setNotifications(list.slice(0, 2)));
   }, [mounted, challenge.completed, income, roadmap]);
 
   const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
@@ -247,16 +250,13 @@ export default function DashboardPage() {
   // Build multi-day trend from local daily budgets when available
   const cashFlowData = (() => {
     if (typeof window !== "undefined") {
-      const points: { dateKey: string; name: string; income: number; expenses: number }[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith("atlaslearn_budget_") && key.endsWith("_income")) {
-          const dateKey = key.replace("atlaslearn_budget_", "").replace("_income", "");
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
-          const inc = Number(localStorage.getItem(`atlaslearn_budget_${dateKey}_income`) || 0);
+      const dates = listScopedBudgetDates(user?.uid);
+      if (dates.length >= 2) {
+        return dates.slice(-7).map((dateKey) => {
+          const inc = Number(getScopedItem(`atlaslearn_budget_${dateKey}_income`, user?.uid) || 0);
           let expSum = 0;
           try {
-            const rawExp = localStorage.getItem(`atlaslearn_budget_${dateKey}_expenses`);
+            const rawExp = getScopedItem(`atlaslearn_budget_${dateKey}_expenses`, user?.uid);
             if (rawExp) {
               const arr = JSON.parse(rawExp) as { amount?: number }[];
               expSum = arr.reduce((s, item) => s + Number(item.amount || 0), 0);
@@ -267,14 +267,8 @@ export default function DashboardPage() {
             month: "short",
             day: "numeric",
           });
-          points.push({ dateKey, name: label, income: inc, expenses: expSum });
-        }
-      }
-      if (points.length >= 2) {
-        return points
-          .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
-          .slice(-7)
-          .map(({ name, income: inc, expenses: exp }) => ({ name, income: inc, expenses: exp }));
+          return { name: label, income: inc, expenses: expSum };
+        });
       }
     }
     return [

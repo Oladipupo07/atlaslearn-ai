@@ -17,7 +17,6 @@ import {
   History,
   X,
   Building2,
-  ArrowUpRight,
   ArrowDownLeft,
   Download,
   MessageSquareText,
@@ -27,6 +26,7 @@ import { BankConnectModal } from "@/components/BankConnectModal";
 import { BankingEngine } from "@/lib/banking-service";
 import { LinkedBankAccount, BankTransactionFeed } from "@/types/banking";
 import { parseBankAlert } from "@/lib/offline-engine";
+import { getScopedItem, setScopedItem, listScopedBudgetDates } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useGamification } from "@/contexts/GamificationContext";
@@ -136,14 +136,14 @@ export default function BudgetPage() {
   };
 
   useEffect(() => {
-    const accs = BankingEngine.getLinkedAccounts();
-    const txns = BankingEngine.getTransactions();
+    const accs = BankingEngine.getLinkedAccounts(user?.uid);
+    const txns = BankingEngine.getTransactions(user?.uid);
     queueMicrotask(() => {
       setMounted(true);
       setLinkedAccounts(accs);
       setBankTransactions(txns);
     });
-  }, []);
+  }, [user?.uid]);
 
   // Helper: storage key for localStorage
   const lsKey = (suffix: string) => `atlaslearn_budget_${viewingDate}_${suffix}`;
@@ -154,34 +154,24 @@ export default function BudgetPage() {
     queueMicrotask(() => setLoadingData(true));
 
     const loadLocalBudget = () => {
-      const si = localStorage.getItem(lsKey("income"));
-      const sp = localStorage.getItem(lsKey("period"));
-      const sg = localStorage.getItem(lsKey("goal"));
-      const se = localStorage.getItem(lsKey("expenses"));
+      const si = getScopedItem(lsKey("income"), user?.uid);
+      const sp = getScopedItem(lsKey("period"), user?.uid);
+      const sg = getScopedItem(lsKey("goal"), user?.uid);
+      const se = getScopedItem(lsKey("expenses"), user?.uid);
       if (si) {
         setIncome(Number(si));
         setIncomePeriod(sp ?? "Monthly");
         setSavingsGoal(sg ? Number(sg) : 100000);
         setExpenses(se ? JSON.parse(se) : []);
       } else {
-        // No budget for today yet, find latest previous day in localStorage
-        let latestPrevDate = "";
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith("atlaslearn_budget_") && key.endsWith("_income")) {
-            const dateKey = key.replace("atlaslearn_budget_", "").replace("_income", "");
-            if (dateKey < viewingDate) {
-              if (!latestPrevDate || dateKey > latestPrevDate) {
-                latestPrevDate = dateKey;
-              }
-            }
-          }
-        }
+        // No budget for today yet, find latest previous day in user's scoped localStorage
+        const prevDates = listScopedBudgetDates(user?.uid).filter((d) => d < viewingDate);
+        const latestPrevDate = prevDates.length > 0 ? prevDates[prevDates.length - 1] : "";
         if (latestPrevDate) {
-          const prevInc = Number(localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_income`) ?? 0);
-          const prevGoal = Number(localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_goal`) ?? 100000);
-          const prevPeriod = localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_period`) ?? "Monthly";
-          const prevExpensesRaw = localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_expenses`);
+          const prevInc = Number(getScopedItem(`atlaslearn_budget_${latestPrevDate}_income`, user?.uid) ?? 0);
+          const prevGoal = Number(getScopedItem(`atlaslearn_budget_${latestPrevDate}_goal`, user?.uid) ?? 100000);
+          const prevPeriod = getScopedItem(`atlaslearn_budget_${latestPrevDate}_period`, user?.uid) ?? "Monthly";
+          const prevExpensesRaw = getScopedItem(`atlaslearn_budget_${latestPrevDate}_expenses`, user?.uid);
           const prevExps: Expense[] = prevExpensesRaw ? JSON.parse(prevExpensesRaw) : [];
           const totalExp = prevExps.reduce((acc: number, e) => acc + (e.amount ?? 0), 0);
           const remaining = prevInc - totalExp;
@@ -251,9 +241,9 @@ export default function BudgetPage() {
       (snap) => {
         const data: Expense[] = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Expense));
         setExpenses(data);
-        localStorage.setItem(lsKey("expenses"), JSON.stringify(data));
+        setScopedItem(lsKey("expenses"), JSON.stringify(data), user.uid);
         if (isToday) {
-          localStorage.setItem("atlaslearn_expenses", JSON.stringify(data));
+          setScopedItem("atlaslearn_expenses", JSON.stringify(data), user.uid);
         }
       },
       () => {}
@@ -271,12 +261,12 @@ export default function BudgetPage() {
     if (!mounted || loadingData || !isToday) return;
 
     // Always persist locally so offline mode and other pages stay in sync
-    localStorage.setItem(lsKey("income"), income.toString());
-    localStorage.setItem(lsKey("period"), incomePeriod);
-    localStorage.setItem(lsKey("goal"), savingsGoal.toString());
-    localStorage.setItem("atlaslearn_income", income.toString());
-    localStorage.setItem("atlaslearn_income_period", incomePeriod);
-    localStorage.setItem("atlaslearn_goal", savingsGoal.toString());
+    setScopedItem(lsKey("income"), income.toString(), user?.uid);
+    setScopedItem(lsKey("period"), incomePeriod, user?.uid);
+    setScopedItem(lsKey("goal"), savingsGoal.toString(), user?.uid);
+    setScopedItem("atlaslearn_income", income.toString(), user?.uid);
+    setScopedItem("atlaslearn_income_period", incomePeriod, user?.uid);
+    setScopedItem("atlaslearn_goal", savingsGoal.toString(), user?.uid);
 
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       const budgetRef = doc(firestore, "budgets", user.uid, "daily", viewingDate);
@@ -286,9 +276,9 @@ export default function BudgetPage() {
     }
 
     const rewardedKey = `atlaslearn_budget_rewarded_${viewingDate}`;
-    if (!hasRewardedBudgetTodayRef.current && !localStorage.getItem(rewardedKey)) {
+    if (!hasRewardedBudgetTodayRef.current && !getScopedItem(rewardedKey, user?.uid)) {
       hasRewardedBudgetTodayRef.current = true;
-      localStorage.setItem(rewardedKey, "true");
+      setScopedItem(rewardedKey, "true", user?.uid);
       incrementBudgetCount();
       triggerAction("budget");
     }
@@ -300,20 +290,15 @@ export default function BudgetPage() {
     setLoadingHistory(true);
     try {
       const loadLocalHistory = () => {
-        const summaries: DailyBudgetSummary[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith("atlaslearn_budget_") && key.endsWith("_income")) {
-            const dateKey = key.replace("atlaslearn_budget_", "").replace("_income", "");
-            const inc = Number(localStorage.getItem(`atlaslearn_budget_${dateKey}_income`) ?? 0);
-            const period = localStorage.getItem(`atlaslearn_budget_${dateKey}_period`) ?? "Monthly";
-            const goal = Number(localStorage.getItem(`atlaslearn_budget_${dateKey}_goal`) ?? 0);
-            const expRaw = localStorage.getItem(`atlaslearn_budget_${dateKey}_expenses`);
-            const exps: Expense[] = expRaw ? JSON.parse(expRaw) : [];
-            const totalExpenses = exps.reduce((a, e) => a + e.amount, 0);
-            summaries.push({ date: dateKey, income: inc, incomePeriod: period, savingsGoal: goal, totalExpenses });
-          }
-        }
+        const summaries: DailyBudgetSummary[] = listScopedBudgetDates(user?.uid).map((dateKey) => {
+          const inc = Number(getScopedItem(`atlaslearn_budget_${dateKey}_income`, user?.uid) ?? 0);
+          const period = getScopedItem(`atlaslearn_budget_${dateKey}_period`, user?.uid) ?? "Monthly";
+          const goal = Number(getScopedItem(`atlaslearn_budget_${dateKey}_goal`, user?.uid) ?? 0);
+          const expRaw = getScopedItem(`atlaslearn_budget_${dateKey}_expenses`, user?.uid);
+          const exps: Expense[] = expRaw ? JSON.parse(expRaw) : [];
+          const totalExpenses = exps.reduce((a, e) => a + e.amount, 0);
+          return { date: dateKey, income: inc, incomePeriod: period, savingsGoal: goal, totalExpenses };
+        });
         summaries.sort((a, b) => b.date.localeCompare(a.date));
         setHistory(summaries);
       };
@@ -341,21 +326,15 @@ export default function BudgetPage() {
         loadLocalHistory();
       }
     } catch {
-      // Fallback to localStorage on error
-      const summaries: DailyBudgetSummary[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith("atlaslearn_budget_") && key.endsWith("_income")) {
-          const dateKey = key.replace("atlaslearn_budget_", "").replace("_income", "");
-          const inc = Number(localStorage.getItem(`atlaslearn_budget_${dateKey}_income`) ?? 0);
-          const period = localStorage.getItem(`atlaslearn_budget_${dateKey}_period`) ?? "Monthly";
-          const goal = Number(localStorage.getItem(`atlaslearn_budget_${dateKey}_goal`) ?? 0);
-          const expRaw = localStorage.getItem(`atlaslearn_budget_${dateKey}_expenses`);
-          const exps: Expense[] = expRaw ? JSON.parse(expRaw) : [];
-          const totalExpenses = exps.reduce((a, e) => a + e.amount, 0);
-          summaries.push({ date: dateKey, income: inc, incomePeriod: period, savingsGoal: goal, totalExpenses });
-        }
-      }
+      const summaries: DailyBudgetSummary[] = listScopedBudgetDates(user?.uid).map((dateKey) => {
+        const inc = Number(getScopedItem(`atlaslearn_budget_${dateKey}_income`, user?.uid) ?? 0);
+        const period = getScopedItem(`atlaslearn_budget_${dateKey}_period`, user?.uid) ?? "Monthly";
+        const goal = Number(getScopedItem(`atlaslearn_budget_${dateKey}_goal`, user?.uid) ?? 0);
+        const expRaw = getScopedItem(`atlaslearn_budget_${dateKey}_expenses`, user?.uid);
+        const exps: Expense[] = expRaw ? JSON.parse(expRaw) : [];
+        const totalExpenses = exps.reduce((a, e) => a + e.amount, 0);
+        return { date: dateKey, income: inc, incomePeriod: period, savingsGoal: goal, totalExpenses };
+      });
       summaries.sort((a, b) => b.date.localeCompare(a.date));
       setHistory(summaries);
     } finally {
@@ -373,13 +352,14 @@ export default function BudgetPage() {
       checkSavingsGoalReached();
       triggerAction("savings");
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savingsProgress, savingsGoal, isToday, mounted]);
 
   const saveExpenses = (updated: Expense[], newlyAdded: Expense[] = []) => {
     setExpenses(updated);
-    localStorage.setItem(lsKey("expenses"), JSON.stringify(updated));
+    setScopedItem(lsKey("expenses"), JSON.stringify(updated), user?.uid);
     if (isToday) {
-      localStorage.setItem("atlaslearn_expenses", JSON.stringify(updated));
+      setScopedItem("atlaslearn_expenses", JSON.stringify(updated), user?.uid);
     }
 
     if (user && typeof navigator !== "undefined" && navigator.onLine && newlyAdded.length > 0) {
@@ -656,8 +636,8 @@ export default function BudgetPage() {
                 </div>
                 <button
                   onClick={() => {
-                    BankingEngine.disconnectAccount(acc.id);
-                    setLinkedAccounts(BankingEngine.getLinkedAccounts());
+                    BankingEngine.disconnectAccount(acc.id, user?.uid);
+                    setLinkedAccounts(BankingEngine.getLinkedAccounts(user?.uid));
                   }}
                   className="text-muted-foreground hover:text-destructive p-1 rounded-lg text-xs"
                   title="Disconnect account"
@@ -1023,9 +1003,9 @@ export default function BudgetPage() {
       <BankConnectModal
         isOpen={isBankModalOpen}
         onClose={() => setIsBankModalOpen(false)}
-        onAccountLinked={(acc) => {
-          setLinkedAccounts(BankingEngine.getLinkedAccounts());
-          setBankTransactions(BankingEngine.getTransactions());
+        onAccountLinked={() => {
+          setLinkedAccounts(BankingEngine.getLinkedAccounts(user?.uid));
+          setBankTransactions(BankingEngine.getTransactions(user?.uid));
         }}
       />
     </motion.div>

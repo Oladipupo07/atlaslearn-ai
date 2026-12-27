@@ -2,11 +2,12 @@
 
 import { createContext, useContext, useEffect, useState, useRef, ReactNode } from "react";
 import { useAuth } from "./AuthContext";
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
+import { doc, setDoc, onSnapshot } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 import confetti from "canvas-confetti";
 import { motion, AnimatePresence } from "framer-motion";
-import { Award, Flame, Star, Trophy, Sparkles, Check, X } from "lucide-react";
+import { Award, Star, Sparkles } from "lucide-react";
 
 export interface ProgressData {
   xp: number;
@@ -224,10 +225,10 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
     if (authLoading) return;
 
     const loadFromLocalStorage = () => {
-      const localProgress = localStorage.getItem("atlaslearn_progress");
-      const localStreak = localStorage.getItem("atlaslearn_streaks");
-      const localBadges = localStorage.getItem("atlaslearn_badges");
-      const localChallenge = localStorage.getItem("atlaslearn_challenges");
+      const localProgress = getScopedItem("atlaslearn_progress", user?.uid);
+      const localStreak = getScopedItem("atlaslearn_streaks", user?.uid);
+      const localBadges = getScopedItem("atlaslearn_badges", user?.uid);
+      const localChallenge = getScopedItem("atlaslearn_challenges", user?.uid);
 
       const parsedProgress: ProgressData = localProgress
         ? JSON.parse(localProgress)
@@ -248,7 +249,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
         parsedStreak.lastCompletionDate !== yesterdayStr
       ) {
         parsedStreak.currentStreak = 0;
-        localStorage.setItem("atlaslearn_streaks", JSON.stringify(parsedStreak));
+        setScopedItem("atlaslearn_streaks", JSON.stringify(parsedStreak), user?.uid);
       }
 
       // Handle daily challenge check/generation on load
@@ -260,7 +261,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
           completed: false,
           completionDate: null,
         };
-        localStorage.setItem("atlaslearn_challenges", JSON.stringify(parsedChallenge));
+        setScopedItem("atlaslearn_challenges", JSON.stringify(parsedChallenge), user?.uid);
       }
 
       setProgress(parsedProgress);
@@ -290,7 +291,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
         if (snap.exists()) {
           const data = snap.data() as ProgressData;
           setProgress(data);
-          localStorage.setItem("atlaslearn_progress", JSON.stringify(data));
+          setScopedItem("atlaslearn_progress", JSON.stringify(data), user.uid);
         } else {
           const initial = { xp: 0, level: 1, aiQuestionsCount: 0, scamChecksCount: 0, budgetsCreatedCount: 0, quizzes: 0 };
           setDoc(progressRef, initial).catch(() => {});
@@ -314,10 +315,10 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
             const resetStreak = { ...data, currentStreak: 0 };
             setDoc(streaksRef, resetStreak).catch(() => {});
             setStreak(resetStreak);
-            localStorage.setItem("atlaslearn_streaks", JSON.stringify(resetStreak));
+            setScopedItem("atlaslearn_streaks", JSON.stringify(resetStreak), user.uid);
           } else {
             setStreak(data);
-            localStorage.setItem("atlaslearn_streaks", JSON.stringify(data));
+            setScopedItem("atlaslearn_streaks", JSON.stringify(data), user.uid);
           }
         } else {
           const initial = { currentStreak: 0, longestStreak: 0, lastCompletionDate: "" };
@@ -334,7 +335,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
         if (snap.exists()) {
           const data = snap.data() as BadgeData;
           setBadges(data);
-          localStorage.setItem("atlaslearn_badges", JSON.stringify(data));
+          setScopedItem("atlaslearn_badges", JSON.stringify(data), user.uid);
         } else {
           const initial = { unlocked: {} };
           setDoc(badgesRef, initial).catch(() => {});
@@ -359,10 +360,10 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
             };
             setDoc(challengesRef, newChallenge).catch(() => {});
             setChallenge(newChallenge);
-            localStorage.setItem("atlaslearn_challenges", JSON.stringify(newChallenge));
+            setScopedItem("atlaslearn_challenges", JSON.stringify(newChallenge), user.uid);
           } else {
             setChallenge(data);
-            localStorage.setItem("atlaslearn_challenges", JSON.stringify(data));
+            setScopedItem("atlaslearn_challenges", JSON.stringify(data), user.uid);
           }
         } else {
           const challengeDef = getDailyChallengeDef(todayStr);
@@ -388,7 +389,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
       unsubBadges();
       unsubChallenges();
     };
-  }, [user, authLoading]);
+  }, [user, authLoading, todayStr, yesterdayStr]);
 
   // Sync local changes back to Firestore automatically when coming back online
   useEffect(() => {
@@ -396,12 +397,12 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
     const handleOnlineSync = () => {
       try {
-        const localProgress = localStorage.getItem("atlaslearn_progress");
-        const localStreak = localStorage.getItem("atlaslearn_streaks");
-        const localBadges = localStorage.getItem("atlaslearn_badges");
-        const localChallenge = localStorage.getItem("atlaslearn_challenges");
-        const localRoadmap = localStorage.getItem("atlaslearn_roadmap");
-        const localReports = localStorage.getItem("atlaslearn_report_history");
+        const localProgress = getScopedItem("atlaslearn_progress", user.uid);
+        const localStreak = getScopedItem("atlaslearn_streaks", user.uid);
+        const localBadges = getScopedItem("atlaslearn_badges", user.uid);
+        const localChallenge = getScopedItem("atlaslearn_challenges", user.uid);
+        const localRoadmap = getScopedItem("atlaslearn_roadmap", user.uid);
+        const localReports = getScopedItem("atlaslearn_report_history", user.uid);
 
         if (localProgress) {
           setDoc(doc(firestore, "progress", user.uid), JSON.parse(localProgress), { merge: true }).catch(() => {});
@@ -432,7 +433,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   const saveProgress = async (newProgress: ProgressData) => {
     progressRef.current = newProgress;
     setProgress(newProgress);
-    localStorage.setItem("atlaslearn_progress", JSON.stringify(newProgress));
+    setScopedItem("atlaslearn_progress", JSON.stringify(newProgress), user?.uid);
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       setDoc(doc(firestore, "progress", user.uid), newProgress, { merge: true }).catch(() => {});
     }
@@ -441,7 +442,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   const saveStreak = async (newStreak: StreakData) => {
     streakRef.current = newStreak;
     setStreak(newStreak);
-    localStorage.setItem("atlaslearn_streaks", JSON.stringify(newStreak));
+    setScopedItem("atlaslearn_streaks", JSON.stringify(newStreak), user?.uid);
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       setDoc(doc(firestore, "streaks", user.uid), newStreak, { merge: true }).catch(() => {});
     }
@@ -450,7 +451,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   const saveBadges = async (newBadges: BadgeData) => {
     badgesRef.current = newBadges;
     setBadges(newBadges);
-    localStorage.setItem("atlaslearn_badges", JSON.stringify(newBadges));
+    setScopedItem("atlaslearn_badges", JSON.stringify(newBadges), user?.uid);
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       setDoc(doc(firestore, "badges", user.uid), newBadges, { merge: true }).catch(() => {});
     }
@@ -459,7 +460,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   const saveChallenge = async (newChallenge: ChallengeData) => {
     challengeRef.current = newChallenge;
     setChallenge(newChallenge);
-    localStorage.setItem("atlaslearn_challenges", JSON.stringify(newChallenge));
+    setScopedItem("atlaslearn_challenges", JSON.stringify(newChallenge), user?.uid);
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       setDoc(doc(firestore, "challenges", user.uid), newChallenge, { merge: true }).catch(() => {});
     }

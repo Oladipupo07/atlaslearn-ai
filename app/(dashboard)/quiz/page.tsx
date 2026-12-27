@@ -5,8 +5,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Trophy, Clock, Target, RotateCcw, AlertTriangle, ShieldCheck, ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import confetti from "canvas-confetti";
+import { useAuth } from "@/contexts/AuthContext";
 import { useGamification } from "@/contexts/GamificationContext";
 import { getOfflineQuizQuestions } from "@/lib/offline-engine";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 
 type Question = {
   id: number;
@@ -18,6 +20,7 @@ type Question = {
 };
 
 export default function QuizPage() {
+  const { user } = useAuth();
   const { addXP, unlockBadge, triggerAction } = useGamification();
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -114,14 +117,14 @@ export default function QuizPage() {
       setTimerActive(false);
       triggerConfetti();
       try {
-        const raw = localStorage.getItem("atlaslearn_quiz_history");
+        const raw = getScopedItem("atlaslearn_quiz_history", user?.uid);
         const history = raw ? JSON.parse(raw) : [];
         history.push({
           score,
           total: questions.length,
           date: new Date().toISOString(),
         });
-        localStorage.setItem("atlaslearn_quiz_history", JSON.stringify(history));
+        setScopedItem("atlaslearn_quiz_history", JSON.stringify(history), user?.uid);
       } catch {}
       addXP(10, "Quiz Completed");
       triggerAction("quiz");

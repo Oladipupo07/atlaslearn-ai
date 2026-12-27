@@ -55,7 +55,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, isGuest, isOnline } = useAuth();
+  const { isGuest, isOnline } = useAuth();
   const { streak } = useStreak();
   const { progress } = useGamification();
   const pathname = usePathname();

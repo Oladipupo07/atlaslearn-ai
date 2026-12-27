@@ -88,6 +88,7 @@ export function BankConnectModal({ isOpen, onClose, onAccountLinked }: BankConne
       accountId: exchangedAccountId,
       isSandbox,
       accountNumber,
+      userId: user?.uid,
     });
 
     setNewlyLinked(linked);

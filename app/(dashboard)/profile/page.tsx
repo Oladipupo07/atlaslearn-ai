@@ -6,9 +6,9 @@ import {
   User, Mail, Flame, Trophy, Star, Award, Lock,
   Wallet, Bot, ShieldAlert, PiggyBank, GraduationCap,
   BrainCircuit, TrendingUp, CheckCircle, Sparkles,
-  Calendar, Shield, Target, ChevronRight, PieChart,
-  Camera
+  Calendar, Target, ChevronRight, PieChart,
 } from "lucide-react";
+import Image from "next/image";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   useGamification,
@@ -128,9 +128,12 @@ export default function ProfilePage() {
             {/* Avatar */}
             <div className="relative w-fit">
               {user?.photoURL ? (
-                <img
+                <Image
                   src={user.photoURL}
                   alt="Avatar"
+                  width={80}
+                  height={80}
+                  unoptimized
                   className="w-20 h-20 rounded-2xl border-4 border-card shadow-xl object-cover"
                 />
               ) : (

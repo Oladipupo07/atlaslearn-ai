@@ -8,7 +8,6 @@ import {
   ArrowRight,
   CheckCircle2,
   TrendingUp,
-  Sparkles,
   WifiOff,
   Bot,
   Map,

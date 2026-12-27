@@ -3,13 +3,14 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
-  Map, Sparkles, Plus, GraduationCap, ChevronRight, CheckCircle2, 
-  RotateCcw, Save, Loader2, ArrowRight, BookOpen, AlertCircle 
+  Map, Sparkles, CheckCircle2, 
+  RotateCcw, Loader2, BookOpen 
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { generateOfflineRoadmap } from "@/lib/offline-engine";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 import confetti from "canvas-confetti";
 
 type Task = {
@@ -38,7 +39,6 @@ export default function RoadmapPage() {
   // Roadmap states
   const [roadmap, setRoadmap] = useState<Roadmap | null>(null);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   // Form states
@@ -70,9 +70,11 @@ export default function RoadmapPage() {
     const loadRoadmap = async () => {
       setLoading(true);
       try {
-        const local = localStorage.getItem("atlaslearn_roadmap");
+        const local = getScopedItem("atlaslearn_roadmap", user?.uid);
         if (local) {
           setRoadmap(JSON.parse(local));
+        } else {
+          setRoadmap(null);
         }
 
         if (user && typeof navigator !== "undefined" && navigator.onLine) {
@@ -81,7 +83,7 @@ export default function RoadmapPage() {
           if (docSnap.exists()) {
             const remoteData = docSnap.data() as Roadmap;
             setRoadmap(remoteData);
-            localStorage.setItem("atlaslearn_roadmap", JSON.stringify(remoteData));
+            setScopedItem("atlaslearn_roadmap", JSON.stringify(remoteData), user.uid);
           }
         }
       } catch (err) {
@@ -140,8 +142,7 @@ export default function RoadmapPage() {
       setRoadmap(newRoadmap);
 
       // Save roadmap locally and sync to Firestore if online
-      setSaving(true);
-      localStorage.setItem("atlaslearn_roadmap", JSON.stringify(newRoadmap));
+      setScopedItem("atlaslearn_roadmap", JSON.stringify(newRoadmap), user?.uid);
       if (user && typeof navigator !== "undefined" && navigator.onLine) {
         setDoc(doc(firestore, "roadmaps", user.uid), newRoadmap).catch(() => {});
       }
@@ -156,7 +157,6 @@ export default function RoadmapPage() {
       console.error(err);
     } finally {
       setLoading(false);
-      setSaving(false);
     }
   };
 
@@ -191,7 +191,7 @@ export default function RoadmapPage() {
     setRoadmap(updatedRoadmap);
 
     // Save update locally + Firestore when online
-    localStorage.setItem("atlaslearn_roadmap", JSON.stringify(updatedRoadmap));
+    setScopedItem("atlaslearn_roadmap", JSON.stringify(updatedRoadmap), user?.uid);
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       setDoc(doc(firestore, "roadmaps", user.uid), updatedRoadmap).catch(() => {});
     }

@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ShieldAlert, ShieldCheck, AlertTriangle, ScanSearch, FileText, CheckCircle2, ChevronRight, Copy, Share2, History, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/contexts/AuthContext";
 import { useGamification } from "@/contexts/GamificationContext";
 import { analyzeScamOffline, type ScamAnalysisResult } from "@/lib/offline-engine";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 
 type ScamAnalysis = ScamAnalysisResult & {
   messageSnippet?: string;
@@ -19,6 +21,7 @@ const TEMPLATES = [
 ];
 
 export default function ScamDetectorPage() {
+  const { user } = useAuth();
   const { incrementScamCount, triggerAction } = useGamification();
   const [text, setText] = useState("");
   const [isScanning, setIsScanning] = useState(false);
@@ -28,13 +31,11 @@ export default function ScamDetectorPage() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("atlaslearn_scam_history");
-      if (saved) {
-        const parsed = JSON.parse(saved) as ScamAnalysis[];
-        queueMicrotask(() => setHistory(parsed));
-      }
+      const saved = getScopedItem("atlaslearn_scam_history", user?.uid);
+      const parsed = saved ? (JSON.parse(saved) as ScamAnalysis[]) : [];
+      queueMicrotask(() => setHistory(parsed));
     } catch {}
-  }, []);
+  }, [user?.uid]);
 
   const analyzeText = async () => {
     const trimmed = text.trim();
@@ -85,7 +86,7 @@ export default function ScamDetectorPage() {
       try {
         const nextHistory = [result, ...history].slice(0, 5);
         setHistory(nextHistory);
-        localStorage.setItem("atlaslearn_scam_history", JSON.stringify(nextHistory));
+        setScopedItem("atlaslearn_scam_history", JSON.stringify(nextHistory), user?.uid);
       } catch {}
       incrementScamCount();
       triggerAction("scam");

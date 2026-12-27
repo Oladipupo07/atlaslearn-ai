@@ -4,17 +4,18 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   ClipboardList, Sparkles, AlertTriangle, ShieldCheck, Check, 
-  X, Loader2, Download, Printer, TrendingUp, History, HelpCircle, ChevronRight,
-  Building2, BadgePercent, ArrowRight
+  X, Loader2, Download, Printer, History, ChevronRight,
+  Building2, ArrowRight
 } from "lucide-react";
 import { BankingEngine } from "@/lib/banking-service";
-import { MFBCreditAssessment, LinkedBankAccount } from "@/types/banking";
+import { MFBCreditAssessment } from "@/types/banking";
 import { useAuth } from "@/contexts/AuthContext";
 import { useGamification } from "@/contexts/GamificationContext";
 import { useStreak } from "@/contexts/StreakContext";
-import { doc, getDoc, setDoc, collection, onSnapshot, query, orderBy } from "firebase/firestore";
+import { doc, setDoc, collection, onSnapshot, query, orderBy } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { generateOfflineReportCard } from "@/lib/offline-engine";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 import { 
   Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer 
 } from "recharts";
@@ -48,7 +49,7 @@ function getGrade(score: number): { letter: string } {
 export default function ReportPage() {
   const { user } = useAuth();
   const { streak } = useStreak();
-  const { progress, badges } = useGamification();
+  const { progress } = useGamification();
 
   // Component states
   const [report, setReport] = useState<ReportCard | null>(null);
@@ -60,14 +61,9 @@ export default function ReportPage() {
   const [income, setIncome] = useState(0);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [savingsGoal, setSavingsGoal] = useState(100000);
-  const [linkedAccounts, setLinkedAccounts] = useState<LinkedBankAccount[]>([]);
 
   useEffect(() => {
-    const accounts = BankingEngine.getLinkedAccounts();
-    queueMicrotask(() => {
-      setMounted(true);
-      setLinkedAccounts(accounts);
-    });
+    queueMicrotask(() => setMounted(true));
   }, []);
 
   // Fetch budget info
@@ -75,10 +71,10 @@ export default function ReportPage() {
     if (!mounted) return;
 
     const loadLocalReportData = () => {
-      const si = localStorage.getItem("atlaslearn_income");
-      const sg = localStorage.getItem("atlaslearn_goal");
-      const se = localStorage.getItem("atlaslearn_expenses");
-      const rh = localStorage.getItem("atlaslearn_report_history");
+      const si = getScopedItem("atlaslearn_income", user?.uid);
+      const sg = getScopedItem("atlaslearn_goal", user?.uid);
+      const se = getScopedItem("atlaslearn_expenses", user?.uid);
+      const rh = getScopedItem("atlaslearn_report_history", user?.uid);
 
       if (si) setIncome(Number(si));
       if (sg) setSavingsGoal(Number(sg));
@@ -137,7 +133,7 @@ export default function ReportPage() {
             const data = snap.data();
             const reports = data.history || [];
             setHistory(reports);
-            localStorage.setItem("atlaslearn_report_history", JSON.stringify(reports));
+            setScopedItem("atlaslearn_report_history", JSON.stringify(reports), user.uid);
             if (reports.length > 0 && !report) {
               setReport(reports[reports.length - 1]); // Load latest
             }
@@ -171,7 +167,7 @@ export default function ReportPage() {
 
     // Read local quizzes history
     let quizScores: { score: number; total?: number; date?: string }[] = [];
-    const localQuiz = localStorage.getItem("atlaslearn_quiz_history");
+    const localQuiz = getScopedItem("atlaslearn_quiz_history", user?.uid);
     if (localQuiz) {
       try {
         quizScores = JSON.parse(localQuiz) as { score: number; total?: number; date?: string }[];
@@ -242,7 +238,7 @@ export default function ReportPage() {
       // Save to history locally and sync to Firestore if online
       const updatedHistory = [...history, newReport];
       setHistory(updatedHistory);
-      localStorage.setItem("atlaslearn_report_history", JSON.stringify(updatedHistory));
+      setScopedItem("atlaslearn_report_history", JSON.stringify(updatedHistory), user?.uid);
 
       if (user && typeof navigator !== "undefined" && navigator.onLine) {
         setDoc(doc(firestore, "reports", user.uid), { history: updatedHistory }).catch(() => {});

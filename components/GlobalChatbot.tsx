@@ -12,6 +12,7 @@ import { useStreak } from "@/contexts/StreakContext";
 import { doc, onSnapshot, collection } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { generateOfflineCoachReply } from "@/lib/offline-engine";
+import { getScopedItem } from "@/lib/storage";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
@@ -165,12 +166,12 @@ export default function GlobalChatbot() {
 
       return () => { unsubBudget(); unsubExpenses(); unsubRoadmap(); unsubReport(); };
     } else {
-      // LocalStorage fallbacks
-      const si = localStorage.getItem("atlaslearn_income");
-      const sg = localStorage.getItem("atlaslearn_goal");
-      const se = localStorage.getItem("atlaslearn_expenses");
-      const rm = localStorage.getItem("atlaslearn_roadmap");
-      const rh = localStorage.getItem("atlaslearn_report_history");
+      // LocalStorage fallbacks (guest scope)
+      const si = getScopedItem("atlaslearn_income", null);
+      const sg = getScopedItem("atlaslearn_goal", null);
+      const se = getScopedItem("atlaslearn_expenses", null);
+      const rm = getScopedItem("atlaslearn_roadmap", null);
+      const rh = getScopedItem("atlaslearn_report_history", null);
 
       queueMicrotask(() => {
         if (si) setIncome(Number(si));

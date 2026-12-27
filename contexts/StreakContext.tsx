@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from "react
 import { useAuth } from "./AuthContext";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
+import { getScopedItem, setScopedItem } from "@/lib/storage";
 import confetti from "canvas-confetti";
 import { motion, AnimatePresence } from "framer-motion";
 import { Flame } from "lucide-react";
@@ -80,8 +81,8 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
     const loadLocalStreak = () => {
       try {
         const raw =
-          localStorage.getItem("atlaslearn_login_streak") ||
-          localStorage.getItem("atlaslearn_streaks");
+          getScopedItem("atlaslearn_login_streak", user?.uid) ||
+          (!user ? getScopedItem("atlaslearn_streaks", null) : null);
         const parsed = raw ? JSON.parse(raw) : {};
         const currentStreak = parsed.currentStreak ?? 0;
         const longestStreak = parsed.longestStreak ?? 0;
@@ -93,13 +94,14 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
           lastActiveDate
         );
 
-        localStorage.setItem(
+        setScopedItem(
           "atlaslearn_login_streak",
           JSON.stringify({
             currentStreak: updatedStreak.currentStreak,
             longestStreak: updatedStreak.longestStreak,
             lastActiveDate: updatedStreak.lastActiveDate,
-          })
+          }),
+          user?.uid
         );
 
         if (didIncrement) {
@@ -153,13 +155,14 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
         );
 
         // Always cache locally for offline continuity
-        localStorage.setItem(
+        setScopedItem(
           "atlaslearn_login_streak",
           JSON.stringify({
             currentStreak: updatedStreak.currentStreak,
             longestStreak: updatedStreak.longestStreak,
             lastActiveDate: updatedStreak.lastActiveDate,
-          })
+          }),
+          user.uid
         );
 
         if (didIncrement) {

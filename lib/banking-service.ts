@@ -5,6 +5,7 @@ import {
   MFBInstitutionId,
   MFBCreditAssessment,
 } from "@/types/banking";
+import { scopedKey } from "@/lib/storage";
 
 export const SUPPORTED_MFBS: MFBInstitution[] = [
   {
@@ -76,10 +77,10 @@ export class BankingEngine {
   /**
    * Retrieves all linked accounts from local storage vault (Offline capable)
    */
-  static getLinkedAccounts(): LinkedBankAccount[] {
+  static getLinkedAccounts(userId?: string | null): LinkedBankAccount[] {
     if (typeof window === "undefined") return [];
     try {
-      const data = localStorage.getItem(LOCAL_STORAGE_ACCOUNTS_KEY);
+      const data = localStorage.getItem(scopedKey(LOCAL_STORAGE_ACCOUNTS_KEY, userId));
       return data ? JSON.parse(data) : [];
     } catch {
       return [];
@@ -89,10 +90,10 @@ export class BankingEngine {
   /**
    * Saves or updates linked accounts in the offline vault
    */
-  static saveLinkedAccounts(accounts: LinkedBankAccount[]): void {
+  static saveLinkedAccounts(accounts: LinkedBankAccount[], userId?: string | null): void {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem(LOCAL_STORAGE_ACCOUNTS_KEY, JSON.stringify(accounts));
+      localStorage.setItem(scopedKey(LOCAL_STORAGE_ACCOUNTS_KEY, userId), JSON.stringify(accounts));
     } catch (err) {
       console.error("Failed to persist linked bank accounts", err);
     }
@@ -104,7 +105,7 @@ export class BankingEngine {
   static linkSandboxAccount(
     institutionId: MFBInstitutionId,
     accountHolderName: string = "Atlas Scholar",
-    options?: { accountId?: string; isSandbox?: boolean; accountNumber?: string }
+    options?: { accountId?: string; isSandbox?: boolean; accountNumber?: string; userId?: string | null }
   ): LinkedBankAccount {
     const institution = SUPPORTED_MFBS.find((m) => m.id === institutionId) || SUPPORTED_MFBS[0];
     const cleanDigits = (options?.accountNumber || "").replace(/\D/g, "");
@@ -130,12 +131,12 @@ export class BankingEngine {
       isSandbox: options?.isSandbox ?? true,
     };
 
-    const currentAccounts = this.getLinkedAccounts();
+    const currentAccounts = this.getLinkedAccounts(options?.userId);
     const updated = [newAccount, ...currentAccounts.filter((a) => a.institutionId !== institutionId)];
-    this.saveLinkedAccounts(updated);
+    this.saveLinkedAccounts(updated, options?.userId);
 
     // Generate initial simulated transactions for this account
-    this.seedAccountTransactions(newAccount.id);
+    this.seedAccountTransactions(newAccount.id, options?.userId);
 
     return newAccount;
   }
@@ -143,7 +144,7 @@ export class BankingEngine {
   /**
    * Seeds realistic sample transaction telemetry
    */
-  private static seedAccountTransactions(accountId: string): void {
+  private static seedAccountTransactions(accountId: string, userId?: string | null): void {
     const sampleTxns: BankTransactionFeed[] = [
       {
         id: `tx_${Date.now()}_1`,
@@ -187,11 +188,14 @@ export class BankingEngine {
       },
     ];
 
-    const currentTxns = this.getTransactions();
+    const currentTxns = this.getTransactions(userId);
     const updated = [...sampleTxns, ...currentTxns];
     if (typeof window !== "undefined") {
       try {
-        localStorage.setItem(LOCAL_STORAGE_TRANSACTIONS_KEY, JSON.stringify(updated.slice(0, 50)));
+        localStorage.setItem(
+          scopedKey(LOCAL_STORAGE_TRANSACTIONS_KEY, userId),
+          JSON.stringify(updated.slice(0, 50))
+        );
       } catch (e) {
         console.error("Failed to seed transactions", e);
       }
@@ -201,10 +205,10 @@ export class BankingEngine {
   /**
    * Retrieves transaction feeds
    */
-  static getTransactions(): BankTransactionFeed[] {
+  static getTransactions(userId?: string | null): BankTransactionFeed[] {
     if (typeof window === "undefined") return [];
     try {
-      const data = localStorage.getItem(LOCAL_STORAGE_TRANSACTIONS_KEY);
+      const data = localStorage.getItem(scopedKey(LOCAL_STORAGE_TRANSACTIONS_KEY, userId));
       return data ? JSON.parse(data) : [];
     } catch {
       return [];
@@ -214,10 +218,10 @@ export class BankingEngine {
   /**
    * Removes a linked account
    */
-  static disconnectAccount(accountId: string): void {
-    const current = this.getLinkedAccounts();
+  static disconnectAccount(accountId: string, userId?: string | null): void {
+    const current = this.getLinkedAccounts(userId);
     const updated = current.filter((a) => a.id !== accountId);
-    this.saveLinkedAccounts(updated);
+    this.saveLinkedAccounts(updated, userId);
   }
 
   /**
