@@ -17,29 +17,30 @@ function hasValidGeminiKey(): boolean {
 }
 
 export async function POST(req: Request) {
-  let stats: any = null;
+  let stats: Parameters<typeof generateOfflineReportCard>[0] | null = null;
   try {
-    stats = await req.json();
+    const safeStats: Parameters<typeof generateOfflineReportCard>[0] = (await req.json()) ?? {};
+    stats = safeStats;
 
     if (!hasValidGeminiKey()) {
       return NextResponse.json({
-        ...generateOfflineReportCard(stats),
+        ...generateOfflineReportCard(safeStats),
         source: "offline",
       });
     }
 
     const prompt = `Analyze the following user financial statistics and generate a Financial Report Card.
 User Stats:
-- Monthly Income: ₦${stats.budget?.income || 0}
-- Monthly Expenses: ₦${stats.budget?.totalExpenses || 0}
-- Remaining Balance: ₦${(stats.budget?.income || 0) - (stats.budget?.totalExpenses || 0)}
-- Savings Goal: ₦${stats.budget?.savingsGoal || 100000}
-- Quizzes Completed: ${stats.quizzes?.length || 0}
-- Daily Streak: ${stats.streak?.currentStreak || 0} days
-- Longest Streak: ${stats.streak?.longestStreak || 0} days
-- AI Tutor Questions Asked: ${stats.gamification?.aiQuestionsCount || 0}
-- Scam Checks Run: ${stats.gamification?.scamChecksCount || 0}
-- Budgets Created: ${stats.gamification?.budgetsCreatedCount || 0}
+- Monthly Income: ₦${safeStats.budget?.income || 0}
+- Monthly Expenses: ₦${safeStats.budget?.totalExpenses || 0}
+- Remaining Balance: ₦${(safeStats.budget?.income || 0) - (safeStats.budget?.totalExpenses || 0)}
+- Savings Goal: ₦${safeStats.budget?.savingsGoal || 100000}
+- Quizzes Completed: ${safeStats.quizzes?.length || 0}
+- Daily Streak: ${safeStats.streak?.currentStreak || 0} days
+- Longest Streak: ${safeStats.streak?.longestStreak || 0} days
+- AI Tutor Questions Asked: ${safeStats.gamification?.aiQuestionsCount || 0}
+- Scam Checks Run: ${safeStats.gamification?.scamChecksCount || 0}
+- Budgets Created: ${safeStats.gamification?.budgetsCreatedCount || 0}
 
 Evaluate this data and return ONLY a JSON object that adheres to this structure:
 {

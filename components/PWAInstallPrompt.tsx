@@ -4,25 +4,27 @@ import { useEffect, useState } from "react";
 import { Download, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 export function PWAInstallPrompt() {
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [hasDeclined, setHasDeclined] = useState(false);
 
   useEffect(() => {
     // Only show once per session if declined
     if (sessionStorage.getItem("pwa_prompt_declined") === "true") {
-      setHasDeclined(true);
+      queueMicrotask(() => setHasDeclined(true));
       return;
     }
 
     const handleBeforeInstallPrompt = (e: Event) => {
-      // Prevent Chrome 67 and earlier from automatically showing the prompt
       e.preventDefault();
-      // Stash the event so it can be triggered later.
       if (!hasDeclined) {
-        setDeferredPrompt(e);
-        // Delay showing the prompt slightly less aggressively
+        setDeferredPrompt(e as BeforeInstallPromptEvent);
         setTimeout(() => setShowPrompt(true), 2500);
       }
     };

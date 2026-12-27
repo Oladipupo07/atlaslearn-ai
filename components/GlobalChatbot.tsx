@@ -110,7 +110,7 @@ export default function GlobalChatbot() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
   }, []);
 
   // Fetch real-time budget, roadmap and report card info for coaching context
@@ -137,12 +137,12 @@ export default function GlobalChatbot() {
       const roadmapRef = doc(firestore, "roadmaps", user.uid);
       const unsubRoadmap = onSnapshot(roadmapRef, (snap) => {
         if (snap.exists()) {
-          const data = snap.data();
+          const data = snap.data() as { weeks?: { tasks?: { completed?: boolean }[] }[] };
           let tot = 0;
           let done = 0;
           if (data.weeks) {
-            data.weeks.forEach((w: any) => {
-              w.tasks.forEach((t: any) => {
+            data.weeks.forEach((w) => {
+              w.tasks?.forEach((t) => {
                 tot += 1;
                 if (t.completed) done += 1;
               });
@@ -172,35 +172,37 @@ export default function GlobalChatbot() {
       const rm = localStorage.getItem("atlaslearn_roadmap");
       const rh = localStorage.getItem("atlaslearn_report_history");
 
-      if (si) setIncome(Number(si));
-      if (sg) setSavingsGoal(Number(sg));
-      if (se) {
-        try {
-          const parsedExpenses = JSON.parse(se) as { amount: number }[];
-          setTotalExpenses(parsedExpenses.reduce((sum, e) => sum + e.amount, 0));
-        } catch {}
-      }
-      if (rm) {
-        try {
-          const data = JSON.parse(rm);
-          let tot = 0, done = 0;
-          data.weeks?.forEach((w: any) => {
-            w.tasks?.forEach((t: any) => {
-              tot += 1;
-              if (t.completed) done += 1;
+      queueMicrotask(() => {
+        if (si) setIncome(Number(si));
+        if (sg) setSavingsGoal(Number(sg));
+        if (se) {
+          try {
+            const parsedExpenses = JSON.parse(se) as { amount: number }[];
+            setTotalExpenses(parsedExpenses.reduce((sum, e) => sum + e.amount, 0));
+          } catch {}
+        }
+        if (rm) {
+          try {
+            const data = JSON.parse(rm) as { weeks?: { tasks?: { completed?: boolean }[] }[] };
+            let tot = 0, done = 0;
+            data.weeks?.forEach((w) => {
+              w.tasks?.forEach((t) => {
+                tot += 1;
+                if (t.completed) done += 1;
+              });
             });
-          });
-          setRoadmapProgress(tot > 0 ? Math.round((done / tot) * 100) : 0);
-        } catch {}
-      }
-      if (rh) {
-        try {
-          const data = JSON.parse(rh);
-          if (data.length > 0) {
-            setLatestReportScore(data[data.length - 1].score);
-          }
-        } catch {}
-      }
+            setRoadmapProgress(tot > 0 ? Math.round((done / tot) * 100) : 0);
+          } catch {}
+        }
+        if (rh) {
+          try {
+            const data = JSON.parse(rh) as { score: number }[];
+            if (data.length > 0) {
+              setLatestReportScore(data[data.length - 1].score);
+            }
+          } catch {}
+        }
+      });
     }
   }, [user, mounted]);
 

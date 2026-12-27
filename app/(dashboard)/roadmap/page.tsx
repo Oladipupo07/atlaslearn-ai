@@ -60,7 +60,7 @@ export default function RoadmapPage() {
   ];
 
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
   }, []);
 
   // Load existing roadmap on mount

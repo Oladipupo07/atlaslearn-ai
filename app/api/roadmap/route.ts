@@ -17,7 +17,7 @@ function hasValidGeminiKey(): boolean {
 }
 
 export async function POST(req: Request) {
-  let body: any = null;
+  let body: Record<string, unknown> | null = null;
   try {
     body = await req.json();
     const inputs = {

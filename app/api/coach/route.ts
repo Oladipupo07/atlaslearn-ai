@@ -18,7 +18,7 @@ function hasValidGeminiKey(): boolean {
 
 export async function POST(req: Request) {
   let messages: { role: string; content: string }[] = [];
-  let userData: Record<string, any> = {};
+  let userData: Parameters<typeof generateOfflineCoachReply>[1] = {};
 
   try {
     const body = await req.json();

@@ -12,7 +12,7 @@ import { useStreak } from "@/contexts/StreakContext";
 import { doc, getDoc, collection, onSnapshot, query, orderBy } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { generateOfflineCoachReply } from "@/lib/offline-engine";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 type Message = {
@@ -31,51 +31,51 @@ const QUICK_ACTIONS = [
   { text: "Create Study Plan", prompt: "Create a 7-day study plan for me.", icon: BookOpen, color: "text-indigo-500 bg-indigo-500/10" }
 ];
 
-const markdownComponents: any = {
-  h1: ({ children, ...props }: any) => (
-    <h1 className="text-base font-bold text-foreground mt-4 mb-2 first:mt-0 border-b border-border/50 pb-1" {...props}>
+const markdownComponents: Components = {
+  h1: ({ children }) => (
+    <h1 className="text-base font-bold text-foreground mt-4 mb-2 first:mt-0 border-b border-border/50 pb-1">
       {children}
     </h1>
   ),
-  h2: ({ children, ...props }: any) => (
-    <h2 className="text-sm font-bold text-foreground mt-3 mb-1.5 first:mt-0" {...props}>
+  h2: ({ children }) => (
+    <h2 className="text-sm font-bold text-foreground mt-3 mb-1.5 first:mt-0">
       {children}
     </h2>
   ),
-  h3: ({ children, ...props }: any) => (
-    <h3 className="text-xs font-semibold text-foreground/80 uppercase tracking-wide mt-2.5 mb-1 first:mt-0" {...props}>
+  h3: ({ children }) => (
+    <h3 className="text-xs font-semibold text-foreground/80 uppercase tracking-wide mt-2.5 mb-1 first:mt-0">
       {children}
     </h3>
   ),
-  p: ({ children, ...props }: any) => (
-    <p className="text-sm leading-relaxed mb-2 last:mb-0" {...props}>{children}</p>
+  p: ({ children }) => (
+    <p className="text-sm leading-relaxed mb-2 last:mb-0">{children}</p>
   ),
-  ul: ({ children, ...props }: any) => (
-    <ul className="space-y-1 mb-2 pl-4 list-disc" {...props}>{children}</ul>
+  ul: ({ children }) => (
+    <ul className="space-y-1 mb-2 pl-4 list-disc">{children}</ul>
   ),
-  ol: ({ children, ...props }: any) => (
-    <ol className="space-y-1 mb-2 pl-4 list-decimal" {...props}>{children}</ol>
+  ol: ({ children }) => (
+    <ol className="space-y-1 mb-2 pl-4 list-decimal">{children}</ol>
   ),
-  li: ({ children, ...props }: any) => (
-    <li className="text-sm leading-relaxed" {...props}>{children}</li>
+  li: ({ children }) => (
+    <li className="text-sm leading-relaxed">{children}</li>
   ),
-  strong: ({ children, ...props }: any) => (
-    <strong className="font-semibold text-foreground" {...props}>{children}</strong>
+  strong: ({ children }) => (
+    <strong className="font-semibold text-foreground">{children}</strong>
   ),
-  em: ({ children, ...props }: any) => (
-    <em className="italic text-muted-foreground" {...props}>{children}</em>
+  em: ({ children }) => (
+    <em className="italic text-muted-foreground">{children}</em>
   ),
-  blockquote: ({ children, ...props }: any) => (
-    <blockquote className="border-l-2 border-primary pl-3 py-1 my-2 bg-primary/5 rounded-r-lg text-sm text-muted-foreground italic" {...props}>
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-primary pl-3 py-1 my-2 bg-primary/5 rounded-r-lg text-sm text-muted-foreground italic">
       {children}
     </blockquote>
   ),
-  code: ({ children, ...props }: any) => (
-    <code className="bg-muted px-1.5 py-0.5 rounded text-xs font-mono text-foreground" {...props}>
+  code: ({ children }) => (
+    <code className="bg-muted px-1.5 py-0.5 rounded text-xs font-mono text-foreground">
       {children}
     </code>
   ),
-  hr: (props: any) => <hr className="border-border/50 my-3" {...props} />,
+  hr: () => <hr className="border-border/50 my-3" />,
 };
 
 
@@ -111,21 +111,23 @@ export default function ChatbotPage() {
   };
 
   useEffect(() => {
-    setMounted(true);
-    try {
-      const savedChat = localStorage.getItem("atlaslearn_chat_history");
-      if (savedChat) {
-        const parsed = JSON.parse(savedChat) as { id: string; role: "user" | "assistant"; content: string; timestamp: string }[];
-        if (parsed.length > 0) {
-          setMessages(parsed.map((m) => ({ ...m, timestamp: new Date(m.timestamp || Date.now()) })));
+    queueMicrotask(() => {
+      setMounted(true);
+      try {
+        const savedChat = localStorage.getItem("atlaslearn_chat_history");
+        if (savedChat) {
+          const parsed = JSON.parse(savedChat) as { id: string; role: "user" | "assistant"; content: string; timestamp: string }[];
+          if (parsed.length > 0) {
+            setMessages(parsed.map((m) => ({ ...m, timestamp: new Date(m.timestamp || Date.now()) })));
+          }
         }
-      }
-      const params = new URLSearchParams(window.location.search);
-      const q = params.get("q");
-      if (q) {
-        setInput(q);
-      }
-    } catch {}
+        const params = new URLSearchParams(window.location.search);
+        const q = params.get("q");
+        if (q) {
+          setInput(q);
+        }
+      } catch {}
+    });
   }, []);
 
   // Save chat history locally
@@ -147,36 +149,38 @@ export default function ChatbotPage() {
     const rm = localStorage.getItem("atlaslearn_roadmap");
     const rh = localStorage.getItem("atlaslearn_report_history");
 
-    if (si) setIncome(Number(si));
-    if (sg) setSavingsGoal(Number(sg));
-    if (se) {
-      try {
-        const parsedExpenses = JSON.parse(se) as { amount: number }[];
-        setTotalExpenses(parsedExpenses.reduce((sum, e) => sum + e.amount, 0));
-      } catch {}
-    }
-    if (rm) {
-      try {
-        const data = JSON.parse(rm);
-        let tot = 0,
-          done = 0;
-        data.weeks?.forEach((w: any) => {
-          w.tasks?.forEach((t: any) => {
-            tot += 1;
-            if (t.completed) done += 1;
+    queueMicrotask(() => {
+      if (si) setIncome(Number(si));
+      if (sg) setSavingsGoal(Number(sg));
+      if (se) {
+        try {
+          const parsedExpenses = JSON.parse(se) as { amount: number }[];
+          setTotalExpenses(parsedExpenses.reduce((sum, e) => sum + e.amount, 0));
+        } catch {}
+      }
+      if (rm) {
+        try {
+          const data = JSON.parse(rm) as { weeks?: { tasks?: { completed?: boolean }[] }[] };
+          let tot = 0,
+            done = 0;
+          data.weeks?.forEach((w) => {
+            w.tasks?.forEach((t) => {
+              tot += 1;
+              if (t.completed) done += 1;
+            });
           });
-        });
-        setRoadmapProgress(tot > 0 ? Math.round((done / tot) * 100) : 0);
-      } catch {}
-    }
-    if (rh) {
-      try {
-        const data = JSON.parse(rh);
-        if (data.length > 0) {
-          setLatestReportScore(data[data.length - 1].score);
-        }
-      } catch {}
-    }
+          setRoadmapProgress(tot > 0 ? Math.round((done / tot) * 100) : 0);
+        } catch {}
+      }
+      if (rh) {
+        try {
+          const data = JSON.parse(rh) as { score: number }[];
+          if (data.length > 0) {
+            setLatestReportScore(data[data.length - 1].score);
+          }
+        } catch {}
+      }
+    });
 
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       // 1. Budget Stats
@@ -210,12 +214,12 @@ export default function ChatbotPage() {
         roadmapRef,
         (snap) => {
           if (snap.exists()) {
-            const data = snap.data();
+            const data = snap.data() as { weeks?: { tasks?: { completed?: boolean }[] }[] };
             let tot = 0;
             let done = 0;
             if (data.weeks) {
-              data.weeks.forEach((w: any) => {
-                w.tasks.forEach((t: any) => {
+              data.weeks.forEach((w) => {
+                w.tasks?.forEach((t) => {
                   tot += 1;
                   if (t.completed) done += 1;
                 });

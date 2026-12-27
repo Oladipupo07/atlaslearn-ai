@@ -253,19 +253,17 @@ export function Sidebar() {
 }
 
 export function MobileNav() {
-  const [isOpen, setIsOpen] = React.useState(false);
   const pathname = usePathname();
   const router = useRouter();
+  const [openPath, setOpenPath] = React.useState<string | null>(null);
+  const isOpen = openPath === pathname;
+  const setIsOpen = (next: boolean) => setOpenPath(next ? pathname : null);
   const { user, isGuest, guestName, isOnline, logout } = useAuth();
   const { streak } = useStreak();
 
   const hasSession = Boolean(user || isGuest);
   const displayName = user?.displayName || (isGuest ? guestName : "Atlas User");
   const displaySubtext = user?.email || (isGuest ? "Local Offline Vault" : "");
-
-  React.useEffect(() => {
-    setIsOpen(false);
-  }, [pathname]);
 
   const handleLogout = async () => {
     await logout();

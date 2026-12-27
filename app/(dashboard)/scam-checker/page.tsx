@@ -31,7 +31,7 @@ export default function ScamDetectorPage() {
       const saved = localStorage.getItem("atlaslearn_scam_history");
       if (saved) {
         const parsed = JSON.parse(saved) as ScamAnalysis[];
-        setHistory(parsed);
+        queueMicrotask(() => setHistory(parsed));
       }
     } catch {}
   }, []);

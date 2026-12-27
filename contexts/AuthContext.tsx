@@ -35,9 +35,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      setIsOnline(navigator.onLine);
       const savedName = localStorage.getItem("atlaslearn_guest_name") || "Atlas Scholar";
-      setGuestName(savedName);
+      queueMicrotask(() => {
+        setIsOnline(navigator.onLine);
+        setGuestName(savedName);
+      });
     }
 
     const handleOnline = () => setIsOnline(true);

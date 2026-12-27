@@ -61,11 +61,13 @@ export default function ReportPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [savingsGoal, setSavingsGoal] = useState(100000);
   const [linkedAccounts, setLinkedAccounts] = useState<LinkedBankAccount[]>([]);
-  const [creditOffer, setCreditOffer] = useState<MFBCreditAssessment | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-    setLinkedAccounts(BankingEngine.getLinkedAccounts());
+    const accounts = BankingEngine.getLinkedAccounts();
+    queueMicrotask(() => {
+      setMounted(true);
+      setLinkedAccounts(accounts);
+    });
   }, []);
 
   // Fetch budget info
@@ -155,24 +157,24 @@ export default function ReportPage() {
 
   // Compute MFB credit assessment based on financial metrics
   const totalExpenses = expenses.reduce((acc, e) => acc + e.amount, 0);
-
-  useEffect(() => {
-    if (!mounted) return;
-    const letter = report ? getGrade(report.score).letter : "B";
-    const assess = BankingEngine.calculateCreditAssessment(income, totalExpenses, letter);
-    setCreditOffer(assess);
-  }, [mounted, income, totalExpenses, report]);
+  const creditOffer: MFBCreditAssessment | null = mounted
+    ? BankingEngine.calculateCreditAssessment(
+        income,
+        totalExpenses,
+        report ? getGrade(report.score).letter : "B"
+      )
+    : null;
 
   // Generate new report card
   const handleGenerateReport = async () => {
     setLoading(true);
 
     // Read local quizzes history
-    let quizScores: any[] = [];
+    let quizScores: { score: number; total?: number; date?: string }[] = [];
     const localQuiz = localStorage.getItem("atlaslearn_quiz_history");
     if (localQuiz) {
       try {
-        quizScores = JSON.parse(localQuiz);
+        quizScores = JSON.parse(localQuiz) as { score: number; total?: number; date?: string }[];
       } catch {}
     } else {
       // Default placeholder if none exists
@@ -201,7 +203,7 @@ export default function ReportPage() {
     };
 
     try {
-      let data: any = null;
+      let data: Omit<ReportCard, "date"> | null = null;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         data = generateOfflineReportCard(payload);
       } else {
@@ -212,12 +214,12 @@ export default function ReportPage() {
             body: JSON.stringify(payload),
           });
           if (res.ok) {
-            data = await res.json();
+            data = (await res.json()) as Omit<ReportCard, "date">;
           }
         } catch {
           data = null;
         }
-        if (!data || typeof data.score !== "number") {
+        if (!data || typeof data.score !== "number" || !data.categories) {
           data = generateOfflineReportCard(payload);
         }
       }

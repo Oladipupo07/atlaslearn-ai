@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     }
 
     // Map existing frontend generic format {role: "user" | "assistant", content: string} to Gemini 2 format
-    const contents = messages.map((msg: any) => ({
+    const contents = (messages as { role: string; content: string }[]).map((msg) => ({
       role: msg.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: msg.content }]
     }));

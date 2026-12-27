@@ -39,10 +39,14 @@ export default function QuizPage() {
 
   useEffect(() => {
     if (timerActive && timeLeft > 0 && !isAnswered) {
-      const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
+      const timer = setTimeout(() => setTimeLeft((t) => t - 1), 1000);
       return () => clearTimeout(timer);
     } else if (timeLeft === 0 && !isAnswered) {
-      handleTimeout();
+      const timer = setTimeout(() => {
+        setIsAnswered(true);
+        setSelectedOption(-1);
+      }, 0);
+      return () => clearTimeout(timer);
     }
   }, [timeLeft, timerActive, isAnswered]);
 
@@ -86,11 +90,6 @@ export default function QuizPage() {
     } finally {
       setIsGenerating(false);
     }
-  };
-
-  const handleTimeout = () => {
-    setIsAnswered(true);
-    setSelectedOption(-1); // specific indicator for timeout
   };
 
   const handleOptionSelect = (idx: number) => {
@@ -385,7 +384,7 @@ export default function QuizPage() {
              </div>
              
              {score === questions.length ? (
-               <p className="text-lg text-primary font-bold mb-10 selection:bg-background">Flawless Victory! You're a finance wizard! 🧙‍♂️</p>
+               <p className="text-lg text-primary font-bold mb-10 selection:bg-background">Flawless Victory! You&apos;re a finance wizard! 🧙‍♂️</p>
              ) : (
                <p className="text-lg text-foreground mb-10">Good job! Review the concepts and try again to improve.</p>
              )}

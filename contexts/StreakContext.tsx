@@ -241,7 +241,7 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
                   onClick={dismissCelebration}
                   className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-sm py-3.5 px-6 rounded-2xl shadow-lg shadow-primary/25 hover:shadow-primary/35 transition-all hover:scale-[1.02] active:scale-[0.98]"
                 >
-                  Awesome! Let's Go
+                  Awesome! Let&apos;s Go
                 </button>
               </div>
             </motion.div>

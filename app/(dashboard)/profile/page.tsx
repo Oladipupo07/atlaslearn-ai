@@ -15,6 +15,7 @@ import {
   getLevelFromXP,
   BADGES_LIST,
   CHALLENGES_LIST,
+  type ProgressData,
 } from "@/contexts/GamificationContext";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +40,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   PieChart,
 };
 
-const STATS = [
+const STATS: { label: string; icon: React.ComponentType<{ className?: string }>; color: string; key: keyof ProgressData }[] = [
   { label: "Quizzes Taken", icon: BrainCircuit, color: "text-primary bg-primary/10", key: "quizzes" },
   { label: "AI Questions", icon: Bot, color: "text-blue-500 bg-blue-500/10", key: "aiQuestionsCount" },
   { label: "Scams Detected", icon: ShieldAlert, color: "text-red-500 bg-red-500/10", key: "scamChecksCount" },
@@ -65,7 +66,9 @@ export default function ProfilePage() {
   const profileName = user?.displayName || (isGuest ? guestName : "Atlas Learner");
   const profileEmail = user?.email ?? (isGuest ? "Offline / Local Profile" : "Not signed in");
 
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    queueMicrotask(() => setMounted(true));
+  }, []);
 
   const levelInfo = getLevelFromXP(progress.xp);
   const range = levelInfo.nextXP - levelInfo.prevXP;
@@ -327,7 +330,7 @@ export default function ProfilePage() {
               {/* Activity Stats */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {STATS.map((stat) => {
-                  const val = (progress as any)[stat.key] ?? 0;
+                  const val = progress[stat.key] ?? 0;
                   return (
                     <div
                       key={stat.key}
@@ -347,7 +350,7 @@ export default function ProfilePage() {
               <div className="bg-card/70 backdrop-blur-sm border border-border rounded-3xl p-6 shadow-sm">
                 <h3 className="text-base font-extrabold text-foreground flex items-center gap-2 mb-4">
                   <Target className="w-5 h-5 text-primary" />
-                  Today's Challenge
+                  Today&apos;s Challenge
                 </h3>
 
                 {challenge.challengeId ? (

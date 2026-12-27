@@ -136,12 +136,13 @@ export default function BudgetPage() {
   };
 
   useEffect(() => {
-    setMounted(true);
-    // Load linked MFB accounts & transactions
     const accs = BankingEngine.getLinkedAccounts();
     const txns = BankingEngine.getTransactions();
-    setLinkedAccounts(accs);
-    setBankTransactions(txns);
+    queueMicrotask(() => {
+      setMounted(true);
+      setLinkedAccounts(accs);
+      setBankTransactions(txns);
+    });
   }, []);
 
   // Helper: storage key for localStorage
@@ -150,7 +151,7 @@ export default function BudgetPage() {
   // Load budget for the selected date
   useEffect(() => {
     if (!mounted) return;
-    setLoadingData(true);
+    queueMicrotask(() => setLoadingData(true));
 
     const loadLocalBudget = () => {
       const si = localStorage.getItem(lsKey("income"));
@@ -181,8 +182,8 @@ export default function BudgetPage() {
           const prevGoal = Number(localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_goal`) ?? 100000);
           const prevPeriod = localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_period`) ?? "Monthly";
           const prevExpensesRaw = localStorage.getItem(`atlaslearn_budget_${latestPrevDate}_expenses`);
-          const prevExps = prevExpensesRaw ? JSON.parse(prevExpensesRaw) : [];
-          const totalExp = prevExps.reduce((acc: number, e: any) => acc + (e.amount ?? 0), 0);
+          const prevExps: Expense[] = prevExpensesRaw ? JSON.parse(prevExpensesRaw) : [];
+          const totalExp = prevExps.reduce((acc: number, e) => acc + (e.amount ?? 0), 0);
           const remaining = prevInc - totalExp;
           setIncome(remaining >= 0 ? remaining : 0);
           setIncomePeriod(prevPeriod);
