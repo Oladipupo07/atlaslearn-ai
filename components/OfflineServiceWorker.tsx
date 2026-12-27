@@ -48,7 +48,7 @@ export function OfflineServiceWorker() {
             } catch {}
           });
 
-          const cache = await caches.open("atlaslearn-offline-v2");
+          const cache = await caches.open("atlaslearn-offline-v3");
           for (const route of CORE_ROUTES) {
             if (isCancelled) break;
             try {

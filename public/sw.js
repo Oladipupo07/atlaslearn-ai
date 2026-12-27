@@ -1,4 +1,4 @@
-const CACHE_NAME = "atlaslearn-offline-v2";
+const CACHE_NAME = "atlaslearn-offline-v3";
 
 const APP_ROUTES = [
   "/",
@@ -13,6 +13,8 @@ const APP_ROUTES = [
   "/login",
   "/signup",
   "/manifest.json",
+  "/icons/icon-192x192.png",
+  "/icons/icon-512x512.png",
   "/icons/icon-192x192.svg",
   "/icons/icon-512x512.svg",
 ];

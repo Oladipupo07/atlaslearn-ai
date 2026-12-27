@@ -21,6 +21,7 @@ import {
   Download,
   MessageSquareText,
   CheckCircle2,
+  Repeat,
 } from "lucide-react";
 import { BankConnectModal } from "@/components/BankConnectModal";
 import { BankingEngine } from "@/lib/banking-service";
@@ -48,6 +49,13 @@ type Expense = {
   amount: number;
   category: string;
   createdAt: number;
+};
+
+type RecurringExpense = {
+  id: string;
+  name: string;
+  amount: number;
+  category: string;
 };
 
 type DailyBudgetSummary = {
@@ -128,6 +136,10 @@ export default function BudgetPage() {
   const [linkedAccounts, setLinkedAccounts] = useState<LinkedBankAccount[]>([]);
   const [bankTransactions, setBankTransactions] = useState<BankTransactionFeed[]>([]);
   const [alertText, setAlertText] = useState("");
+  const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
+  const [recName, setRecName] = useState("");
+  const [recAmount, setRecAmount] = useState("");
+  const [recCategory, setRecCategory] = useState(CATEGORIES[0]);
   const [toast, setToast] = useState<{ message: string; type: "success" | "info" } | null>(null);
 
   const showToast = (message: string, type: "success" | "info" = "success") => {
@@ -138,10 +150,16 @@ export default function BudgetPage() {
   useEffect(() => {
     const accs = BankingEngine.getLinkedAccounts(user?.uid);
     const txns = BankingEngine.getTransactions(user?.uid);
+    let rec: RecurringExpense[] = [];
+    try {
+      const rawRec = getScopedItem("atlaslearn_recurring_expenses", user?.uid);
+      if (rawRec) rec = JSON.parse(rawRec) as RecurringExpense[];
+    } catch {}
     queueMicrotask(() => {
       setMounted(true);
       setLinkedAccounts(accs);
       setBankTransactions(txns);
+      setRecurringExpenses(rec);
     });
   }, [user?.uid]);
 
@@ -471,6 +489,53 @@ export default function BudgetPage() {
     a.click();
     URL.revokeObjectURL(url);
     showToast(`Exported ${expenses.length} transaction(s) to CSV.`);
+  };
+
+  const handleAddRecurring = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = recName.trim();
+    const amt = Number(recAmount);
+    if (!trimmed || !Number.isFinite(amt) || amt <= 0) return;
+    const item: RecurringExpense = {
+      id: `rec_${Date.now()}`,
+      name: trimmed,
+      amount: amt,
+      category: recCategory,
+    };
+    const next = [item, ...recurringExpenses];
+    setRecurringExpenses(next);
+    setScopedItem("atlaslearn_recurring_expenses", JSON.stringify(next), user?.uid);
+    setRecName("");
+    setRecAmount("");
+    showToast(`Saved recurring bill: ${item.name} (₦${item.amount.toLocaleString()})`);
+  };
+
+  const handleDeleteRecurring = (id: string) => {
+    const next = recurringExpenses.filter((r) => r.id !== id);
+    setRecurringExpenses(next);
+    setScopedItem("atlaslearn_recurring_expenses", JSON.stringify(next), user?.uid);
+  };
+
+  const handleApplyRecurring = () => {
+    if (!isToday || recurringExpenses.length === 0) return;
+    const existingKeys = new Set(
+      expenses.map((e) => `${e.name.toLowerCase()}::${e.amount}`)
+    );
+    const toAdd: Expense[] = recurringExpenses
+      .filter((r) => !existingKeys.has(`${r.name.toLowerCase()}::${r.amount}`))
+      .map((r) => ({
+        id: `exp_${r.id}_${viewingDate}`,
+        name: r.name,
+        amount: r.amount,
+        category: r.category,
+        createdAt: Date.now(),
+      }));
+    if (toAdd.length === 0) {
+      showToast("All recurring bills are already logged today.", "info");
+      return;
+    }
+    saveExpenses([...toAdd, ...expenses], toAdd);
+    showToast(`Applied ${toAdd.length} recurring bill(s) to today's ledger.`);
   };
 
   if (!mounted || loadingData) {
@@ -833,6 +898,94 @@ export default function BudgetPage() {
                   Parse &amp; Log Alert
                 </button>
               </form>
+            </div>
+          )}
+
+          {isToday && (
+            <div className="bg-card/60 backdrop-blur-sm border border-border p-6 rounded-2xl shadow-sm space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold flex items-center gap-2">
+                    <Repeat className="w-4 h-4 text-primary" /> Recurring Bills
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Save rent, data, or subscriptions for 1-click logging.
+                  </p>
+                </div>
+                {recurringExpenses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleApplyRecurring}
+                    className="shrink-0 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                  >
+                    Apply All
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleAddRecurring} className="space-y-2.5">
+                <input
+                  type="text"
+                  placeholder="Bill name (e.g. Monthly Data)"
+                  value={recName}
+                  onChange={(e) => setRecName(e.target.value)}
+                  className="w-full border border-border bg-background p-2.5 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs"
+                  required
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Amount (₦)"
+                    value={recAmount}
+                    onChange={(e) => setRecAmount(e.target.value)}
+                    className="flex-1 min-w-0 border border-border bg-background p-2.5 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs"
+                    required
+                  />
+                  <select
+                    value={recCategory}
+                    onChange={(e) => setRecCategory(e.target.value)}
+                    className="border border-border bg-background p-2.5 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs"
+                  >
+                    {CATEGORIES.map((cat) => (
+                      <option key={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full border border-border bg-muted/60 hover:bg-muted text-foreground py-2 rounded-xl text-xs font-semibold transition"
+                >
+                  Save Recurring Bill
+                </button>
+              </form>
+
+              {recurringExpenses.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-border">
+                  {recurringExpenses.map((bill) => (
+                    <div
+                      key={bill.id}
+                      className="flex items-center justify-between gap-2 text-xs p-2.5 rounded-xl bg-background/70 border border-border/70"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground truncate">{bill.name}</p>
+                        <p className="text-[11px] text-muted-foreground">{bill.category}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-bold">₦{bill.amount.toLocaleString()}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecurring(bill.id)}
+                          className="p-1 text-muted-foreground hover:text-destructive rounded-lg"
+                          aria-label={`Remove ${bill.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
