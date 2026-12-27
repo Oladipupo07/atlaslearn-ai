@@ -244,11 +244,56 @@ export default function DashboardPage() {
       ? "B"
       : "C";
 
-  const cashFlowData = [
-    { name: "Inflow", income: income, expenses: 0 },
-    { name: "Outflow", income: 0, expenses: totalExpenses },
-    { name: "Net Surplus", income: remainingBalance > 0 ? remainingBalance : 0, expenses: 0 },
-  ];
+  // Build multi-day trend from local daily budgets when available
+  const cashFlowData = (() => {
+    if (typeof window !== "undefined") {
+      const points: { dateKey: string; name: string; income: number; expenses: number }[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("atlaslearn_budget_") && key.endsWith("_income")) {
+          const dateKey = key.replace("atlaslearn_budget_", "").replace("_income", "");
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) continue;
+          const inc = Number(localStorage.getItem(`atlaslearn_budget_${dateKey}_income`) || 0);
+          let expSum = 0;
+          try {
+            const rawExp = localStorage.getItem(`atlaslearn_budget_${dateKey}_expenses`);
+            if (rawExp) {
+              const arr = JSON.parse(rawExp) as { amount?: number }[];
+              expSum = arr.reduce((s, item) => s + Number(item.amount || 0), 0);
+            }
+          } catch {}
+          const [y, m, d] = dateKey.split("-").map(Number);
+          const label = new Date(y, m - 1, d).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          });
+          points.push({ dateKey, name: label, income: inc, expenses: expSum });
+        }
+      }
+      if (points.length >= 2) {
+        return points
+          .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+          .slice(-7)
+          .map(({ name, income: inc, expenses: exp }) => ({ name, income: inc, expenses: exp }));
+      }
+    }
+    return [
+      { name: "Inflow", income: income, expenses: 0 },
+      { name: "Outflow", income: 0, expenses: totalExpenses },
+      { name: "Net Surplus", income: remainingBalance > 0 ? remainingBalance : 0, expenses: 0 },
+    ];
+  })();
+
+  // 50/30/20 allocation telemetry
+  const needsTotal = expenses
+    .filter((e) => ["Housing", "Food", "Transport", "Utilities"].includes(e.category))
+    .reduce((s, e) => s + e.amount, 0);
+  const wantsTotal = Math.max(0, totalExpenses - needsTotal);
+  const savingsTotal = Math.max(0, remainingBalance);
+  const allocationBase = Math.max(income, totalExpenses, 1);
+  const needsPct = Math.round((needsTotal / allocationBase) * 100);
+  const wantsPct = Math.round((wantsTotal / allocationBase) * 100);
+  const savingsAllocPct = Math.round((savingsTotal / allocationBase) * 100);
 
   // Roadmap progress calculation
   const getRoadmapStats = () => {
@@ -635,6 +680,48 @@ export default function DashboardPage() {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+
+            {/* Live 50/30/20 Allocation Telemetry */}
+            {(income > 0 || totalExpenses > 0) && (
+              <div className="mt-6 pt-5 border-t border-border space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-muted-foreground uppercase tracking-wider">
+                    50 / 30 / 20 Allocation Snapshot
+                  </span>
+                  <span className="text-[11px] text-muted-foreground font-mono">
+                    Needs • Wants • Savings
+                  </span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden flex gap-0.5">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-500"
+                    style={{ width: `${Math.min(needsPct, 100)}%` }}
+                  />
+                  <div
+                    className="h-full bg-blue-500 transition-all duration-500"
+                    style={{ width: `${Math.min(wantsPct, 100)}%` }}
+                  />
+                  <div
+                    className="h-full bg-amber-500 transition-all duration-500"
+                    style={{ width: `${Math.min(savingsAllocPct, 100)}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-3 text-[11px] text-muted-foreground tabular-nums">
+                  <span>
+                    <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1.5" />
+                    Needs: <strong className="text-foreground">{needsPct}%</strong>
+                  </span>
+                  <span className="text-center">
+                    <span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5" />
+                    Wants: <strong className="text-foreground">{wantsPct}%</strong>
+                  </span>
+                  <span className="text-right">
+                    <span className="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1.5" />
+                    Savings: <strong className="text-foreground">{savingsAllocPct}%</strong>
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Category Distribution Strip */}
             {sortedCategories.length > 0 && (

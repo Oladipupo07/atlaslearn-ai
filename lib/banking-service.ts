@@ -103,14 +103,19 @@ export class BankingEngine {
    */
   static linkSandboxAccount(
     institutionId: MFBInstitutionId,
-    accountHolderName: string = "Oladipupo Akobe"
+    accountHolderName: string = "Atlas Scholar",
+    options?: { accountId?: string; isSandbox?: boolean; accountNumber?: string }
   ): LinkedBankAccount {
     const institution = SUPPORTED_MFBS.find((m) => m.id === institutionId) || SUPPORTED_MFBS[0];
-    const randSuffix = Math.floor(1000 + Math.random() * 9000);
+    const cleanDigits = (options?.accountNumber || "").replace(/\D/g, "");
+    const randSuffix =
+      cleanDigits.length >= 4
+        ? cleanDigits.slice(-4)
+        : String(Math.floor(1000 + Math.random() * 9000));
     const mockBalance = Math.floor(250000 + Math.random() * 450000);
 
     const newAccount: LinkedBankAccount = {
-      id: `mfb_acc_${Date.now()}_${randSuffix}`,
+      id: options?.accountId || `mfb_acc_${Date.now()}_${randSuffix}`,
       institutionId: institution.id,
       institutionName: institution.name,
       accountName: accountHolderName,
@@ -122,7 +127,7 @@ export class BankingEngine {
       bvnVerified: true,
       status: "ACTIVE",
       lastSyncedAt: new Date().toISOString(),
-      isSandbox: true,
+      isSandbox: options?.isSandbox ?? true,
     };
 
     const currentAccounts = this.getLinkedAccounts();

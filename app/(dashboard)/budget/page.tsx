@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus,
@@ -19,10 +19,14 @@ import {
   Building2,
   ArrowUpRight,
   ArrowDownLeft,
+  Download,
+  MessageSquareText,
+  CheckCircle2,
 } from "lucide-react";
 import { BankConnectModal } from "@/components/BankConnectModal";
 import { BankingEngine } from "@/lib/banking-service";
 import { LinkedBankAccount, BankTransactionFeed } from "@/types/banking";
+import { parseBankAlert } from "@/lib/offline-engine";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useGamification } from "@/contexts/GamificationContext";
@@ -65,8 +69,23 @@ const CATEGORY_EMOJI: Record<string, string> = {
   Other: "📦",
 };
 
+function mapBankCategory(category: BankTransactionFeed["category"]): string {
+  switch (category) {
+    case "Food & Dining":
+      return "Food";
+    case "Transportation":
+      return "Transport";
+    case "Bills & Utilities":
+      return "Utilities";
+    case "Shopping":
+      return "Entertainment";
+    default:
+      return "Other";
+  }
+}
+
 function toDateKey(date: Date): string {
-  return date.toISOString().slice(0, 10); // "YYYY-MM-DD"
+  return date.toLocaleDateString("en-CA"); // Local "YYYY-MM-DD"
 }
 
 function formatDateLabel(dateKey: string): string {
@@ -92,6 +111,7 @@ export default function BudgetPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [saving, setSaving] = useState(false);
+  const hasRewardedBudgetTodayRef = useRef(false);
 
   // History panel
   const [showHistory, setShowHistory] = useState(false);
@@ -107,6 +127,13 @@ export default function BudgetPage() {
   const [isBankModalOpen, setIsBankModalOpen] = useState(false);
   const [linkedAccounts, setLinkedAccounts] = useState<LinkedBankAccount[]>([]);
   const [bankTransactions, setBankTransactions] = useState<BankTransactionFeed[]>([]);
+  const [alertText, setAlertText] = useState("");
+  const [toast, setToast] = useState<{ message: string; type: "success" | "info" } | null>(null);
+
+  const showToast = (message: string, type: "success" | "info" = "success") => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -256,8 +283,14 @@ export default function BudgetPage() {
       const rootBudgetRef = doc(firestore, "budgets", user.uid);
       setDoc(rootBudgetRef, { income, incomePeriod, savingsGoal }, { merge: true }).catch(() => {});
     }
-    incrementBudgetCount();
-    triggerAction("budget");
+
+    const rewardedKey = `atlaslearn_budget_rewarded_${viewingDate}`;
+    if (!hasRewardedBudgetTodayRef.current && !localStorage.getItem(rewardedKey)) {
+      hasRewardedBudgetTodayRef.current = true;
+      localStorage.setItem(rewardedKey, "true");
+      incrementBudgetCount();
+      triggerAction("budget");
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [income, incomePeriod, savingsGoal, user, mounted, loadingData, isToday]);
 
@@ -341,6 +374,31 @@ export default function BudgetPage() {
     }
   }, [savingsProgress, savingsGoal, isToday, mounted]);
 
+  const saveExpenses = (updated: Expense[], newlyAdded: Expense[] = []) => {
+    setExpenses(updated);
+    localStorage.setItem(lsKey("expenses"), JSON.stringify(updated));
+    if (isToday) {
+      localStorage.setItem("atlaslearn_expenses", JSON.stringify(updated));
+    }
+
+    if (user && typeof navigator !== "undefined" && navigator.onLine && newlyAdded.length > 0) {
+      for (const exp of newlyAdded) {
+        const expRef = doc(
+          collection(firestore, "budgets", user.uid, "daily", viewingDate, "expenses"),
+          exp.id
+        );
+        setDoc(expRef, exp).catch(() => {});
+        const rootExpRef = doc(
+          collection(firestore, "budgets", user.uid, "expenses"),
+          exp.id
+        );
+        setDoc(rootExpRef, exp).catch(() => {});
+      }
+      const budgetRef = doc(firestore, "budgets", user.uid, "daily", viewingDate);
+      setDoc(budgetRef, { income, incomePeriod, savingsGoal, date: viewingDate }, { merge: true }).catch(() => {});
+    }
+  };
+
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName || !newAmount || !isToday) return;
@@ -356,24 +414,7 @@ export default function BudgetPage() {
 
     try {
       const updated = [newExpense, ...expenses];
-      setExpenses(updated);
-      localStorage.setItem(lsKey("expenses"), JSON.stringify(updated));
-      localStorage.setItem("atlaslearn_expenses", JSON.stringify(updated));
-
-      if (user && typeof navigator !== "undefined" && navigator.onLine) {
-        const expRef = doc(
-          collection(firestore, "budgets", user.uid, "daily", viewingDate, "expenses"),
-          newExpense.id
-        );
-        setDoc(expRef, newExpense).catch(() => {});
-        const rootExpRef = doc(
-          collection(firestore, "budgets", user.uid, "expenses"),
-          newExpense.id
-        );
-        setDoc(rootExpRef, newExpense).catch(() => {});
-        const budgetRef = doc(firestore, "budgets", user.uid, "daily", viewingDate);
-        setDoc(budgetRef, { income, incomePeriod, savingsGoal, date: viewingDate }, { merge: true }).catch(() => {});
-      }
+      saveExpenses(updated, [newExpense]);
       setNewName("");
       setNewAmount("");
     } finally {
@@ -384,9 +425,7 @@ export default function BudgetPage() {
   const deleteExpense = async (id: string) => {
     if (!isToday) return; // can't edit past budgets
     const updated = expenses.filter((exp) => exp.id !== id);
-    setExpenses(updated);
-    localStorage.setItem(lsKey("expenses"), JSON.stringify(updated));
-    localStorage.setItem("atlaslearn_expenses", JSON.stringify(updated));
+    saveExpenses(updated);
 
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       deleteDoc(doc(firestore, "budgets", user.uid, "daily", viewingDate, "expenses", id)).catch(() => {});
@@ -395,16 +434,62 @@ export default function BudgetPage() {
   };
 
   const goToPrevDay = () => {
-    const d = new Date(viewingDate);
+    const [year, month, day] = viewingDate.split("-").map(Number);
+    const d = new Date(year, month - 1, day);
     d.setDate(d.getDate() - 1);
     setViewingDate(toDateKey(d));
   };
 
   const goToNextDay = () => {
-    const d = new Date(viewingDate);
+    const [year, month, day] = viewingDate.split("-").map(Number);
+    const d = new Date(year, month - 1, day);
     d.setDate(d.getDate() + 1);
     const next = toDateKey(d);
     if (next <= todayKey) setViewingDate(next);
+  };
+
+  const handleParseAlert = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isToday) return;
+    const parsed = parseBankAlert(alertText);
+    if (!parsed) {
+      showToast("Couldn't detect an amount or Debit/Credit type. Include ₦ or NGN and Debit/Credit.", "info");
+      return;
+    }
+    if (parsed.type === "CREDIT") {
+      setIncome((prev) => prev + parsed.amount);
+      showToast(`Added credit inflow: +₦${parsed.amount.toLocaleString()} (${parsed.name})`);
+    } else {
+      const exp: Expense = {
+        id: `sms_${Date.now()}`,
+        name: parsed.name,
+        amount: parsed.amount,
+        category: parsed.category,
+        createdAt: Date.now(),
+      };
+      saveExpenses([exp, ...expenses], [exp]);
+      showToast(`Logged debit: ₦${parsed.amount.toLocaleString()} under ${parsed.category}`);
+    }
+    setAlertText("");
+  };
+
+  const handleExportCSV = () => {
+    if (expenses.length === 0) {
+      showToast("No expenses recorded for this day to export.", "info");
+      return;
+    }
+    const header = "Date,Name,Category,Amount (NGN)\n";
+    const rows = expenses
+      .map((exp) => `${viewingDate},"${exp.name.replace(/"/g, '""')}",${exp.category},${exp.amount}`)
+      .join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `atlaslearn-budget-${viewingDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${expenses.length} transaction(s) to CSV.`);
   };
 
   if (!mounted || loadingData) {
@@ -421,6 +506,26 @@ export default function BudgetPage() {
       animate={{ opacity: 1, y: 0 }}
       className="max-w-6xl mx-auto space-y-8 pb-10"
     >
+      {/* Inline Toast Notification */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            className={cn(
+              "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-xl flex items-center gap-2 backdrop-blur-xl",
+              toast.type === "success"
+                ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                : "bg-card text-foreground border-border"
+            )}
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{toast.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
@@ -440,6 +545,13 @@ export default function BudgetPage() {
           >
             <Building2 className="w-4 h-4" />
             Link MFB Bank
+          </button>
+          <button
+            onClick={handleExportCSV}
+            className="flex items-center gap-2 text-sm font-medium border border-border bg-card/60 hover:bg-muted px-4 py-2 rounded-xl transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
           </button>
           <button
             onClick={() => { setShowHistory(true); loadHistory(); }}
@@ -498,17 +610,20 @@ export default function BudgetPage() {
                       id: `exp_bank_${t.id}`,
                       name: t.narration.replace("POS DEBIT - ", "").replace("DISCO ", ""),
                       amount: t.amount,
-                      category: t.category,
+                      category: mapBankCategory(t.category),
                       createdAt: Date.now(),
                     }));
                     // Filter out already imported
+                    const existingIds = new Set(expenses.map((e) => e.id));
                     const existingNames = new Set(expenses.map((e) => e.name));
-                    const newToAdd = importedExpenses.filter((e) => !existingNames.has(e.name));
+                    const newToAdd = importedExpenses.filter(
+                      (e) => !existingIds.has(e.id) && !existingNames.has(e.name)
+                    );
                     if (newToAdd.length > 0) {
-                      saveExpenses([...expenses, ...newToAdd]);
-                      alert(`Successfully imported ${newToAdd.length} bank transactions into today's ledger!`);
+                      saveExpenses([...newToAdd, ...expenses], newToAdd);
+                      showToast(`Imported ${newToAdd.length} bank transaction(s) into today's ledger.`);
                     } else {
-                      alert("All recent transactions are already in your ledger.");
+                      showToast("All recent transactions are already in your ledger.", "info");
                     }
                   }}
                   className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition-opacity flex items-center gap-1.5 shadow-sm"
@@ -709,6 +824,32 @@ export default function BudgetPage() {
                 >
                   {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                   Add to Budget
+                </button>
+              </form>
+            </div>
+          )}
+
+          {isToday && (
+            <div className="bg-card/60 backdrop-blur-sm border border-border p-6 rounded-2xl shadow-sm">
+              <h2 className="text-base font-bold mb-1 flex items-center gap-2">
+                <MessageSquareText className="w-4 h-4 text-primary" /> Paste Bank Alert (SMS)
+              </h2>
+              <p className="text-xs text-muted-foreground mb-3">
+                Auto-log Kuda, OPay, Moniepoint, GTBank, or Access debit/credit alerts offline.
+              </p>
+              <form onSubmit={handleParseAlert} className="space-y-3">
+                <textarea
+                  value={alertText}
+                  onChange={(e) => setAlertText(e.target.value)}
+                  placeholder="e.g. Debit: NGN 4,500.00 Desc: POS Chicken Republic Ikeja"
+                  className="w-full h-20 border border-border bg-background p-3 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!alertText.trim()}
+                  className="w-full border border-primary/30 bg-primary/10 text-primary py-2.5 rounded-xl text-xs font-semibold hover:bg-primary/20 transition disabled:opacity-50"
+                >
+                  Parse &amp; Log Alert
                 </button>
               </form>
             </div>

@@ -5,13 +5,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ShieldAlert, ShieldCheck, AlertTriangle, ScanSearch, FileText, CheckCircle2, ChevronRight, Copy, Share2, History, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGamification } from "@/contexts/GamificationContext";
+import { analyzeScamOffline, type ScamAnalysisResult } from "@/lib/offline-engine";
 
-type ScamAnalysis = {
-  riskLevel: "Low" | "Medium" | "High";
-  confidence: number;
-  suspiciousKeywords: string[];
-  explanation: string;
-  tips: string[];
+type ScamAnalysis = ScamAnalysisResult & {
   messageSnippet?: string;
   date?: string;
 };
@@ -20,36 +16,6 @@ const TEMPLATES = [
   "URGENT: Your bank account & BVN have been suspended! Click this link immediately and enter your OTP to restore access.",
   "Congratulations! Join our VIP WhatsApp Investment platform — invest ₦10,000 today and get ₦50,000 guaranteed in 24 hours!",
   "Hey, it's your boss. I'm in a meeting right now and need you to buy 5 Apple gift cards for a client presentation urgently.",
-];
-
-const RED_FLAGS = [
-  "urgent",
-  "suspended",
-  "immediately",
-  "verify",
-  "gift card",
-  "boss",
-  "claim",
-  "prize",
-  "selected",
-  "click here",
-  "password",
-  "ssn",
-  "wire",
-  "crypto",
-  "bvn",
-  "nin",
-  "otp",
-  "pin",
-  "guaranteed",
-  "double your money",
-  "24 hours",
-  "48 hours",
-  "activation fee",
-  "whatsapp",
-  "telegram",
-  "blocked",
-  "ponzi",
 ];
 
 export default function ScamDetectorPage() {
@@ -70,52 +36,48 @@ export default function ScamDetectorPage() {
     } catch {}
   }, []);
 
-  const analyzeText = () => {
-    if (!text.trim()) return;
+  const analyzeText = async () => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
     setIsScanning(true);
     setAnalysis(null);
 
-    setTimeout(() => {
-      const lowerText = text.toLowerCase();
-      const foundKeywords = RED_FLAGS.filter((flag) => lowerText.includes(flag));
+    let coreResult: ScamAnalysisResult | null = null;
 
-      let risk: "Low" | "Medium" | "High" = "Low";
-      let confidence = 90;
-      let exp =
-        "This message seems relatively safe. We couldn't find major red flags, but always verify the sender's identity.";
-      let tips = [
-        "Never share passwords, PINs, BVN details, or OTPs.",
-        "Verify the official domain or phone number of the sender.",
-      ];
+    try {
+      if (typeof navigator !== "undefined" && navigator.onLine) {
+        try {
+          const res = await fetch("/api/scam-check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: trimmed }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (["Low", "Medium", "High"].includes(data.riskLevel) && data.explanation) {
+              coreResult = {
+                riskLevel: data.riskLevel,
+                confidence: Number(data.confidence ?? 85),
+                suspiciousKeywords: Array.isArray(data.suspiciousKeywords) ? data.suspiciousKeywords : [],
+                explanation: data.explanation,
+                tips: Array.isArray(data.tips) ? data.tips : [],
+                source: data.source === "gemini" ? "gemini" : "offline",
+              };
+            }
+          }
+        } catch {
+          coreResult = null;
+        }
+      }
 
-      if (foundKeywords.length >= 3) {
-        risk = "High";
-        confidence = 98;
-        exp =
-          "This message strongly matches known phishing, Ponzi, or impersonation scam patterns. It uses urgency, sensitive credential requests (like OTP/BVN), or unrealistic profit promises.";
-        tips = [
-          "Do NOT click any links or send any activation/registration fees.",
-          "No Nigerian bank or CBN will ever ask for your OTP or PIN via SMS/WhatsApp.",
-          "Report and block the sender immediately.",
-        ];
-      } else if (foundKeywords.length > 0) {
-        risk = "Medium";
-        confidence = 78;
-        exp =
-          "This message contains potentially suspicious triggers such as urgency, prize claims, or unverified payment prompts. Proceed with extreme caution.";
-        tips = [
-          "Think twice before clicking links or replying.",
-          "Confirm directly with the institution using their official app or customer care line.",
-        ];
+      if (!coreResult) {
+        await new Promise((r) => setTimeout(r, 350));
+        coreResult = analyzeScamOffline(trimmed);
       }
 
       const result: ScamAnalysis = {
-        riskLevel: risk,
-        confidence,
-        suspiciousKeywords: foundKeywords,
-        explanation: exp,
-        tips,
-        messageSnippet: text.trim().slice(0, 120),
+        ...coreResult,
+        messageSnippet: trimmed.slice(0, 120),
         date: new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }),
       };
 
@@ -125,10 +87,11 @@ export default function ScamDetectorPage() {
         setHistory(nextHistory);
         localStorage.setItem("atlaslearn_scam_history", JSON.stringify(nextHistory));
       } catch {}
-      setIsScanning(false);
       incrementScamCount();
       triggerAction("scam");
-    }, 900);
+    } finally {
+      setIsScanning(false);
+    }
   };
 
   const handleCopyReport = () => {
@@ -266,9 +229,12 @@ export default function ScamDetectorPage() {
                     <h2 className="text-2xl md:text-3xl font-black uppercase tracking-tight">{analysis.riskLevel} RISK</h2>
                     {getRiskIcon(analysis.riskLevel)}
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <div className="bg-background/20 px-3 py-1 rounded-full text-xs md:text-sm font-bold backdrop-blur-sm">
                       {analysis.confidence}% Confidence
+                    </div>
+                    <div className="bg-background/20 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider backdrop-blur-sm">
+                      {analysis.source === "gemini" ? "Gemini AI" : "Offline Shield"}
                     </div>
                   </div>
                 </div>

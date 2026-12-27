@@ -941,3 +941,164 @@ Here is a real-time snapshot of your financial profile:
 - Ask **"How to detect scams"** for a fraud-prevention checklist.`;
 }
 
+export type ScamAnalysisResult = {
+  riskLevel: "Low" | "Medium" | "High";
+  confidence: number;
+  suspiciousKeywords: string[];
+  explanation: string;
+  tips: string[];
+  source: "gemini" | "offline";
+};
+
+export const SCAM_RED_FLAGS = [
+  "urgent",
+  "suspended",
+  "immediately",
+  "verify",
+  "gift card",
+  "boss",
+  "claim",
+  "prize",
+  "selected",
+  "click here",
+  "password",
+  "ssn",
+  "wire",
+  "crypto",
+  "bvn",
+  "nin",
+  "otp",
+  "pin",
+  "guaranteed",
+  "double your money",
+  "24 hours",
+  "48 hours",
+  "activation fee",
+  "whatsapp",
+  "telegram",
+  "blocked",
+  "ponzi",
+];
+
+export function analyzeScamOffline(text: string): ScamAnalysisResult {
+  const lowerText = text.toLowerCase();
+  const foundKeywords = SCAM_RED_FLAGS.filter((flag) => lowerText.includes(flag));
+
+  if (foundKeywords.length >= 3) {
+    return {
+      riskLevel: "High",
+      confidence: 98,
+      suspiciousKeywords: foundKeywords,
+      explanation:
+        "This message strongly matches known phishing, Ponzi, or impersonation scam patterns. It uses urgency, sensitive credential requests (like OTP/BVN), or unrealistic profit promises.",
+      tips: [
+        "Do NOT click any links or send any activation/registration fees.",
+        "No Nigerian bank or CBN will ever ask for your OTP or PIN via SMS/WhatsApp.",
+        "Report and block the sender immediately.",
+      ],
+      source: "offline",
+    };
+  }
+
+  if (foundKeywords.length > 0) {
+    return {
+      riskLevel: "Medium",
+      confidence: 78,
+      suspiciousKeywords: foundKeywords,
+      explanation:
+        "This message contains potentially suspicious triggers such as urgency, prize claims, or unverified payment prompts. Proceed with extreme caution.",
+      tips: [
+        "Think twice before clicking links or replying.",
+        "Confirm directly with the institution using their official app or customer care line.",
+      ],
+      source: "offline",
+    };
+  }
+
+  return {
+    riskLevel: "Low",
+    confidence: 90,
+    suspiciousKeywords: [],
+    explanation:
+      "This message seems relatively safe. We couldn't find major red flags, but always verify the sender's identity.",
+    tips: [
+      "Never share passwords, PINs, BVN details, or OTPs.",
+      "Verify the official domain or phone number of the sender.",
+    ],
+    source: "offline",
+  };
+}
+
+export type ParsedBankAlert = {
+  type: "DEBIT" | "CREDIT";
+  amount: number;
+  name: string;
+  category: "Housing" | "Food" | "Transport" | "Entertainment" | "Utilities" | "Other";
+};
+
+function inferAlertCategory(text: string): ParsedBankAlert["category"] {
+  const lower = text.toLowerCase();
+  if (/chicken republic|kfc|domino|shoprite|spar|food|restaurant|eatery|grocery|supermarket|bukka|shawarma|pizza/.test(lower)) {
+    return "Food";
+  }
+  if (/uber|bolt|indrive|fuel|petrol|filling|brt|bus|transport|ride|toll|airline|flight/.test(lower)) {
+    return "Transport";
+  }
+  if (/rent|hostel|estate|apartment|landlord|accommodation|housing/.test(lower)) {
+    return "Housing";
+  }
+  if (/dstv|gotv|startimes|netflix|spotify|cinema|game|bet|apple|google play|showmax/.test(lower)) {
+    return "Entertainment";
+  }
+  if (/nepa|phcn|ikedc|ekedc|aedc|ibedc|disco|electric|prepaid|airtime|mtn|airtel|glo|9mobile|data|water|wifi|spectranet/.test(lower)) {
+    return "Utilities";
+  }
+  return "Other";
+}
+
+/**
+ * Deterministic offline parser for Nigerian bank debit/credit SMS and push alerts
+ * (e.g. Kuda, OPay, Moniepoint, GTBank, Access, Zenith, UBA, FirstBank).
+ */
+export function parseBankAlert(rawText: string): ParsedBankAlert | null {
+  const text = rawText.trim();
+  if (!text) return null;
+
+  const isCredit = /\b(credit(?:ed)?|cr\b|deposit|received|inflow)\b/i.test(text);
+  const isDebit = /\b(debit(?:ed)?|dr\b|purchase|spent|paid|pos|transfer to|trf to|withdrawn|withdrawal)\b/i.test(text);
+
+  if (!isCredit && !isDebit) return null;
+
+  const type: "DEBIT" | "CREDIT" = isDebit && !/\b(credit(?:ed)?|received)\b/i.test(text)
+    ? "DEBIT"
+    : "CREDIT";
+
+  const amountMatch =
+    text.match(/(?:NGN|₦|N)\s*([\d,]+(?:\.\d{1,2})?)/i) ||
+    text.match(/\bAmt[:\s]*([\d,]+(?:\.\d{1,2})?)/i) ||
+    text.match(/\bamount[:\s]*([\d,]+(?:\.\d{1,2})?)/i);
+
+  if (!amountMatch) return null;
+
+  const amount = Math.round(Number(amountMatch[1].replace(/,/g, "")));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+
+  const descMatch =
+    text.match(/(?:Desc|Description|Narration|Details|Ref)[:\s]+([^\n.;|]{3,50})/i) ||
+    text.match(/\b(?:to|at|from)\s+([A-Za-z0-9 &/'-]{3,40})/i);
+
+  const name = descMatch
+    ? descMatch[1].trim().replace(/\s+/g, " ")
+    : type === "DEBIT"
+    ? "Bank Debit Alert"
+    : "Bank Credit Alert";
+
+  return {
+    type,
+    amount,
+    name: name.slice(0, 50),
+    category: inferAlertCategory(`${name} ${text}`),
+  };
+}
+
+

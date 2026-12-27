@@ -26,6 +26,7 @@ export function OfflineServiceWorker() {
     }
 
     let isCancelled = false;
+    let handleOnlineUpdate: (() => void) | null = null;
 
     const registerAndWarmCache = async () => {
       try {
@@ -37,8 +38,10 @@ export function OfflineServiceWorker() {
         await navigator.serviceWorker.ready;
         if (isCancelled) return;
 
-        // Pre-warm Next.js router prefetches and HTML document cache when online
-        if (navigator.onLine) {
+        // Pre-warm once per session when online to avoid redundant network traffic on every mount
+        const alreadyWarmed = sessionStorage.getItem("atlaslearn_sw_warmed") === "1";
+        if (navigator.onLine && !alreadyWarmed) {
+          sessionStorage.setItem("atlaslearn_sw_warmed", "1");
           CORE_ROUTES.forEach((route) => {
             try {
               router.prefetch(route);
@@ -62,10 +65,10 @@ export function OfflineServiceWorker() {
           }
         }
 
-        // Check for SW updates when coming back online
-        window.addEventListener("online", () => {
+        handleOnlineUpdate = () => {
           registration.update().catch(() => {});
-        });
+        };
+        window.addEventListener("online", handleOnlineUpdate);
       } catch (err) {
         console.warn("Service worker registration skipped:", err);
       }
@@ -75,6 +78,9 @@ export function OfflineServiceWorker() {
 
     return () => {
       isCancelled = true;
+      if (handleOnlineUpdate) {
+        window.removeEventListener("online", handleOnlineUpdate);
+      }
     };
   }, [router]);
 

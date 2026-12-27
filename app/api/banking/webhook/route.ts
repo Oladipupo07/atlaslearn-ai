@@ -8,8 +8,8 @@ export async function POST(req: Request) {
     const signature = req.headers.get("mono-webhook-secret");
     const webhookSecret = process.env.MONO_WEBHOOK_SECRET;
 
-    // Optional webhook signature verification
-    if (webhookSecret && signature && signature !== webhookSecret) {
+    // Verify webhook signature when secret is configured
+    if (webhookSecret && signature !== webhookSecret) {
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
     }
 

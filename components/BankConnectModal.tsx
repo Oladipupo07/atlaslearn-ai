@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { SUPPORTED_MFBS, BankingEngine } from "@/lib/banking-service";
 import { MFBInstitution, LinkedBankAccount } from "@/types/banking";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface BankConnectModalProps {
   isOpen: boolean;
@@ -23,11 +24,29 @@ interface BankConnectModalProps {
 }
 
 export function BankConnectModal({ isOpen, onClose, onAccountLinked }: BankConnectModalProps) {
+  const { user, guestName } = useAuth();
   const [selectedMfb, setSelectedMfb] = useState<MFBInstitution | null>(null);
   const [step, setStep] = useState<"SELECT" | "AUTH" | "SUCCESS">("SELECT");
   const [accountNumber, setAccountNumber] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newlyLinked, setNewlyLinked] = useState<LinkedBankAccount | null>(null);
+
+  const handleReset = () => {
+    setSelectedMfb(null);
+    setAccountNumber("");
+    setStep("SELECT");
+    setNewlyLinked(null);
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleReset();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   if (!isOpen) return null;
 
@@ -41,26 +60,40 @@ export function BankConnectModal({ isOpen, onClose, onAccountLinked }: BankConne
     if (!selectedMfb) return;
 
     setIsSubmitting(true);
-    // Simulate secure hand-shake / API call
-    await new Promise((res) => setTimeout(res, 1200));
+    let exchangedAccountId: string | undefined;
+    let isSandbox = true;
 
-    const linked = BankingEngine.linkSandboxAccount(
-      selectedMfb.id,
-      "Oladipupo Akobe"
-    );
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      try {
+        const res = await fetch("/api/banking/exchange", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: `sandbox_${selectedMfb.id}_${Date.now()}`,
+            institutionId: selectedMfb.id,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.accountId) exchangedAccountId = data.accountId;
+          if (data.isLive === true) isSandbox = false;
+        }
+      } catch {
+        // Fallback to local sandbox linking
+      }
+    }
+
+    const holderName = user?.displayName || guestName || "Atlas Scholar";
+    const linked = BankingEngine.linkSandboxAccount(selectedMfb.id, holderName, {
+      accountId: exchangedAccountId,
+      isSandbox,
+      accountNumber,
+    });
 
     setNewlyLinked(linked);
     onAccountLinked(linked);
     setIsSubmitting(false);
     setStep("SUCCESS");
-  };
-
-  const handleReset = () => {
-    setSelectedMfb(null);
-    setAccountNumber("");
-    setStep("SELECT");
-    setNewlyLinked(null);
-    onClose();
   };
 
   return (

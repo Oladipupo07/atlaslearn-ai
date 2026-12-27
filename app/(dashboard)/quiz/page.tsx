@@ -25,6 +25,8 @@ export default function QuizPage() {
   const [isAnswered, setIsAnswered] = useState(false);
   const [score, setScore] = useState(0);
   const [isQuizOver, setIsQuizOver] = useState(false);
+  const [difficulty, setDifficulty] = useState<"Mixed" | "Easy" | "Medium" | "Hard">("Mixed");
+  const [quizSource, setQuizSource] = useState<"gemini" | "offline">("offline");
   
   // Generating State
   const [isGenerating, setIsGenerating] = useState(false);
@@ -50,23 +52,29 @@ export default function QuizPage() {
 
     try {
       let loadedQuestions: Question[] = [];
+      let source: "gemini" | "offline" = "offline";
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        loadedQuestions = getOfflineQuizQuestions(10);
+        const all = getOfflineQuizQuestions(20);
+        const filtered = difficulty !== "Mixed" ? all.filter((q) => q.difficulty === difficulty) : all;
+        loadedQuestions = (filtered.length >= 5 ? filtered : all).slice(0, 10);
       } else {
         try {
-          const res = await fetch("/api/quiz");
+          const res = await fetch(`/api/quiz?difficulty=${encodeURIComponent(difficulty)}&count=10`);
           if (res.ok) {
             const data = await res.json();
             loadedQuestions = data.questions || [];
+            source = data.source === "gemini" ? "gemini" : "offline";
           }
         } catch {
           loadedQuestions = [];
         }
         if (loadedQuestions.length === 0) {
           loadedQuestions = getOfflineQuizQuestions(10);
+          source = "offline";
         }
       }
 
+      setQuizSource(source);
       setQuestions(loadedQuestions);
       setCurrentIdx(0);
       setScore(0);
@@ -160,7 +168,7 @@ export default function QuizPage() {
           </div>
           <h1 className="text-2xl font-bold mb-2">Generating Questions...</h1>
           <p className="text-muted-foreground text-sm">
-            Tapping into Gemini to generate brand new financial scenarios for you.
+            Preparing a {difficulty.toLowerCase()} set of Nigerian personal finance scenarios.
           </p>
         </motion.div>
       </div>
@@ -179,14 +187,31 @@ export default function QuizPage() {
              <Trophy size={48} />
           </div>
           <h1 className="text-4xl font-bold mb-4">Financial IQ Challenge</h1>
-          <p className="text-muted-foreground text-lg mb-8 leading-relaxed">
-            Test your knowledge of investing, budgeting, and credit. AI will generate brand new questions every time. Can you get a perfect score?
+          <p className="text-muted-foreground text-lg mb-6 leading-relaxed">
+            Test your knowledge of investing, budgeting, and scam defense. Generates fresh scenarios online via Gemini and works seamlessly offline.
           </p>
+          <div className="flex flex-wrap justify-center gap-2 mb-8">
+            {(["Mixed", "Easy", "Medium", "Hard"] as const).map((level) => (
+              <button
+                key={level}
+                type="button"
+                onClick={() => setDifficulty(level)}
+                className={cn(
+                  "px-4 py-1.5 rounded-full text-xs font-semibold border transition-all",
+                  difficulty === level
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-muted/50 text-muted-foreground border-border hover:text-foreground"
+                )}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
           <button 
             onClick={startGame}
             className="w-full sm:w-auto bg-primary text-primary-foreground px-10 py-4 rounded-xl font-bold text-lg hover:bg-primary/90 transition shadow-lg hover:shadow-primary/25"
           >
-            Start Dynamic Quiz
+            Start {difficulty} Quiz
           </button>
         </motion.div>
       </div>
@@ -198,9 +223,21 @@ export default function QuizPage() {
       
       {/* Header Area */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-           <Target className="w-6 h-6 text-primary" /> Daily Challenge
-        </h1>
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+             <Target className="w-6 h-6 text-primary" /> Daily Challenge
+          </h1>
+          <span
+            className={cn(
+              "text-[11px] font-bold px-2.5 py-0.5 rounded-full border uppercase tracking-wider",
+              quizSource === "gemini"
+                ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
+                : "bg-muted text-muted-foreground border-border"
+            )}
+          >
+            {quizSource === "gemini" ? "Gemini AI" : "Offline Bank"}
+          </span>
+        </div>
         {timerActive && (
           <div className="bg-card border border-border px-4 py-2 rounded-lg flex items-center gap-2">
              <Clock className={cn("w-5 h-5", timeLeft <= 5 ? "text-destructive animate-pulse" : "text-muted-foreground")} />

@@ -79,11 +79,13 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
 
     const loadLocalStreak = () => {
       try {
-        const raw = localStorage.getItem("atlaslearn_streaks");
+        const raw =
+          localStorage.getItem("atlaslearn_login_streak") ||
+          localStorage.getItem("atlaslearn_streaks");
         const parsed = raw ? JSON.parse(raw) : {};
         const currentStreak = parsed.currentStreak ?? 0;
         const longestStreak = parsed.longestStreak ?? 0;
-        const lastActiveDate = parsed.lastActiveDate || parsed.lastCompletionDate || "";
+        const lastActiveDate = parsed.lastActiveDate || "";
 
         const { updatedStreak, didIncrement } = computeUpdatedStreak(
           currentStreak,
@@ -92,12 +94,11 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
         );
 
         localStorage.setItem(
-          "atlaslearn_streaks",
+          "atlaslearn_login_streak",
           JSON.stringify({
             currentStreak: updatedStreak.currentStreak,
             longestStreak: updatedStreak.longestStreak,
             lastActiveDate: updatedStreak.lastActiveDate,
-            lastCompletionDate: updatedStreak.lastActiveDate,
           })
         );
 
@@ -153,12 +154,11 @@ export const StreakProvider = ({ children }: { children: ReactNode }) => {
 
         // Always cache locally for offline continuity
         localStorage.setItem(
-          "atlaslearn_streaks",
+          "atlaslearn_login_streak",
           JSON.stringify({
             currentStreak: updatedStreak.currentStreak,
             longestStreak: updatedStreak.longestStreak,
             lastActiveDate: updatedStreak.lastActiveDate,
-            lastCompletionDate: updatedStreak.lastActiveDate,
           })
         );
 

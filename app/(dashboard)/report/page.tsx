@@ -36,6 +36,15 @@ type ReportCard = {
 
 type Expense = { id: string; name: string; amount: number; category: string };
 
+function getGrade(score: number): { letter: string } {
+  if (score >= 90) return { letter: "A+" };
+  if (score >= 80) return { letter: "A" };
+  if (score >= 70) return { letter: "B+" };
+  if (score >= 60) return { letter: "B" };
+  if (score >= 50) return { letter: "C" };
+  return { letter: "D" };
+}
+
 export default function ReportPage() {
   const { user } = useAuth();
   const { streak } = useStreak();

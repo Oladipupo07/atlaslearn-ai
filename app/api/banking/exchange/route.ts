@@ -6,7 +6,16 @@ import { NextResponse } from "next/server";
  */
 export async function POST(req: Request) {
   try {
-    const { code, institutionId } = await req.json();
+    const body = await req.json();
+    const code = typeof body?.code === "string" ? body.code.trim() : "";
+    const institutionId = typeof body?.institutionId === "string" ? body.institutionId.trim() : "kuda";
+
+    if (!code && !institutionId) {
+      return NextResponse.json(
+        { error: "Authorization code or institutionId is required." },
+        { status: 400 }
+      );
+    }
 
     const monoSecKey = process.env.MONO_SECRET_KEY;
 

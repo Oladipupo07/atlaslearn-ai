@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useRef, ReactNode } from "react";
 import { useAuth } from "./AuthContext";
 import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
@@ -189,6 +189,25 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   });
 
   const [loading, setLoading] = useState(true);
+
+  // Refs keep the latest values across sequential async updates
+  const progressRef = useRef<ProgressData>(progress);
+  const streakRef = useRef<StreakData>(streak);
+  const badgesRef = useRef<BadgeData>(badges);
+  const challengeRef = useRef<ChallengeData>(challenge);
+
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+  useEffect(() => {
+    streakRef.current = streak;
+  }, [streak]);
+  useEffect(() => {
+    badgesRef.current = badges;
+  }, [badges]);
+  useEffect(() => {
+    challengeRef.current = challenge;
+  }, [challenge]);
 
   // Celebrations
   const [levelUpData, setLevelUpData] = useState<{ oldLevel: number; newLevel: number } | null>(null);
@@ -411,6 +430,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
   // Sync state helpers
   const saveProgress = async (newProgress: ProgressData) => {
+    progressRef.current = newProgress;
     setProgress(newProgress);
     localStorage.setItem("atlaslearn_progress", JSON.stringify(newProgress));
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
@@ -419,25 +439,16 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const saveStreak = async (newStreak: StreakData) => {
+    streakRef.current = newStreak;
     setStreak(newStreak);
     localStorage.setItem("atlaslearn_streaks", JSON.stringify(newStreak));
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
       setDoc(doc(firestore, "streaks", user.uid), newStreak, { merge: true }).catch(() => {});
-      setDoc(
-        doc(firestore, "users", user.uid),
-        {
-          streak: {
-            currentStreak: newStreak.currentStreak,
-            longestStreak: newStreak.longestStreak,
-            lastActiveDate: newStreak.lastCompletionDate,
-          },
-        },
-        { merge: true }
-      ).catch(() => {});
     }
   };
 
   const saveBadges = async (newBadges: BadgeData) => {
+    badgesRef.current = newBadges;
     setBadges(newBadges);
     localStorage.setItem("atlaslearn_badges", JSON.stringify(newBadges));
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
@@ -446,6 +457,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const saveChallenge = async (newChallenge: ChallengeData) => {
+    challengeRef.current = newChallenge;
     setChallenge(newChallenge);
     localStorage.setItem("atlaslearn_challenges", JSON.stringify(newChallenge));
     if (user && typeof navigator !== "undefined" && navigator.onLine) {
@@ -455,7 +467,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
   // Add XP and level up
   const addXP = async (amount: number, reason: string) => {
-    const updatedProgress = { ...progress };
+    const updatedProgress = { ...progressRef.current };
     const oldXP = updatedProgress.xp;
     const newXP = oldXP + amount;
     
@@ -487,11 +499,11 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
   // Unlock Badge
   const unlockBadge = async (badgeId: string) => {
-    if (badges.unlocked[badgeId]) return; // already unlocked
+    if (badgesRef.current.unlocked[badgeId]) return; // already unlocked
 
     const updatedBadges = {
       unlocked: {
-        ...badges.unlocked,
+        ...badgesRef.current.unlocked,
         [badgeId]: todayStr,
       },
     };
@@ -517,10 +529,10 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
   // Complete Daily Challenge
   const completeChallenge = async () => {
-    if (challenge.completed) return;
+    if (challengeRef.current.completed) return;
 
     const newChallenge: ChallengeData = {
-      ...challenge,
+      ...challengeRef.current,
       completed: true,
       completionDate: todayStr,
     };
@@ -528,7 +540,7 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
     await saveChallenge(newChallenge);
 
     // Update streak
-    const updatedStreak = { ...streak };
+    const updatedStreak = { ...streakRef.current };
     if (updatedStreak.lastCompletionDate === yesterdayStr) {
       updatedStreak.currentStreak += 1;
     } else if (updatedStreak.lastCompletionDate === todayStr) {
@@ -553,8 +565,8 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   // Action Counters
   const incrementAICount = async () => {
     const nextProgress = {
-      ...progress,
-      aiQuestionsCount: progress.aiQuestionsCount + 1,
+      ...progressRef.current,
+      aiQuestionsCount: progressRef.current.aiQuestionsCount + 1,
     };
     await saveProgress(nextProgress);
     await addXP(5, "AI Tutor Question");
@@ -566,8 +578,8 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
   const incrementScamCount = async () => {
     const nextProgress = {
-      ...progress,
-      scamChecksCount: progress.scamChecksCount + 1,
+      ...progressRef.current,
+      scamChecksCount: progressRef.current.scamChecksCount + 1,
     };
     await saveProgress(nextProgress);
     await addXP(15, "Scam Detector Run");
@@ -579,8 +591,8 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
 
   const incrementBudgetCount = async () => {
     const nextProgress = {
-      ...progress,
-      budgetsCreatedCount: progress.budgetsCreatedCount + 1,
+      ...progressRef.current,
+      budgetsCreatedCount: progressRef.current.budgetsCreatedCount + 1,
     };
     await saveProgress(nextProgress);
     await addXP(30, "Budget Created");
@@ -598,14 +610,14 @@ export const GamificationProvider = ({ children }: { children: ReactNode }) => {
   const triggerAction = async (actionType: "quiz" | "ai" | "scam" | "budget" | "savings") => {
     if (actionType === "quiz") {
       const nextProgress = {
-        ...progress,
-        quizzes: (progress.quizzes ?? 0) + 1,
+        ...progressRef.current,
+        quizzes: (progressRef.current.quizzes ?? 0) + 1,
       };
       await saveProgress(nextProgress);
     }
 
     // Check if it matches today's challenge
-    if (!challenge.completed) {
+    if (!challengeRef.current.completed) {
       const def = getDailyChallengeDef(todayStr);
 
       const isMatch =

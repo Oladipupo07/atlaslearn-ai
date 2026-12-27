@@ -13,16 +13,23 @@ export async function GET(req: Request) {
     if (monoSecKey && accountId && !accountId.startsWith("mfb_acc_") && !accountId.startsWith("mfb_mono_")) {
       // Live Mono Account fetch
       const [accRes, txnRes] = await Promise.all([
-        fetch(`https://api.withmono.com/v2/accounts/${accountId}`, {
+        fetch(`https://api.withmono.com/v2/accounts/${encodeURIComponent(accountId)}`, {
           headers: { "mono-sec-key": monoSecKey },
         }),
-        fetch(`https://api.withmono.com/v2/accounts/${accountId}/transactions?limit=20`, {
+        fetch(`https://api.withmono.com/v2/accounts/${encodeURIComponent(accountId)}/transactions?limit=20`, {
           headers: { "mono-sec-key": monoSecKey },
         }),
       ]);
 
+      if (!accRes.ok) {
+        return NextResponse.json(
+          { error: "Failed to sync account from Mono." },
+          { status: accRes.status }
+        );
+      }
+
       const accData = await accRes.json();
-      const txnData = await txnRes.json();
+      const txnData = txnRes.ok ? await txnRes.json() : { data: [] };
 
       return NextResponse.json({
         account: accData.account,
