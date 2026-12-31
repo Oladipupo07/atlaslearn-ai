@@ -128,8 +128,8 @@ describe("Double-entry kobo banking core", () => {
     resetWalletForTest(userId);
   });
 
-  it("provisions a deterministic 10-digit NUBAN with balanced initial double-entry seed", () => {
-    const snap = getOrCreateWallet(userId, "Oladipupo Test");
+  it("provisions a deterministic 10-digit NUBAN with balanced initial double-entry seed", async () => {
+    const snap = await getOrCreateWallet(userId, "Oladipupo Test");
     assert.match(snap.account.accountNumber, /^\d{10}$/);
     assert.equal(snap.account.balanceKobo, 50_000 * 100);
     assert.equal(snap.account.kycTier, "TIER_1");
@@ -139,17 +139,17 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(snap.totalDebitsKobo, 50_000 * 100);
   });
 
-  it("rejects weak PINs and enforces 5-attempt lockout", () => {
-    assert.throws(
+  it("rejects weak PINs and enforces 5-attempt lockout", async () => {
+    await assert.rejects(
       () => setWalletPin(userId, "1234"),
       (err) => err instanceof BankingError && err.code === "WEAK_PIN" && err.status === 400
     );
 
-    const afterPin = setWalletPin(userId, "7391");
+    const afterPin = await setWalletPin(userId, "7391");
     assert.equal(afterPin.account.hasPin, true);
 
     for (let i = 1; i < MAX_PIN_ATTEMPTS; i++) {
-      assert.throws(
+      await assert.rejects(
         () =>
           executeTransfer({
             userId,
@@ -166,7 +166,7 @@ describe("Double-entry kobo banking core", () => {
     }
 
     // 5th wrong attempt triggers 15-minute lockout (423)
-    assert.throws(
+    await assert.rejects(
       () =>
         executeTransfer({
           userId,
@@ -182,7 +182,7 @@ describe("Double-entry kobo banking core", () => {
     );
 
     // Even correct PIN is blocked while locked
-    assert.throws(
+    await assert.rejects(
       () =>
         executeTransfer({
           userId,
@@ -198,10 +198,10 @@ describe("Double-entry kobo banking core", () => {
     );
   });
 
-  it("enforces idempotency on deposits and NIP transfers while keeping double-entry balanced", () => {
-    setWalletPin(userId, "7391");
+  it("enforces idempotency on deposits and NIP transfers while keeping double-entry balanced", async () => {
+    await setWalletPin(userId, "7391");
 
-    const dep1 = depositToWallet({
+    const dep1 = await depositToWallet({
       userId,
       amountKobo: 20_000 * 100,
       senderName: "Parent Allowance",
@@ -212,7 +212,7 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(dep1.snapshot.account.balanceKobo, 70_000 * 100);
 
     // Replay same idempotencyKey: must not double-credit
-    const dep2 = depositToWallet({
+    const dep2 = await depositToWallet({
       userId,
       amountKobo: 20_000 * 100,
       senderName: "Parent Allowance",
@@ -225,7 +225,7 @@ describe("Double-entry kobo banking core", () => {
 
     const amountKobo = 10_000 * 100;
     const expectedFee = calculateNipFeeKobo(amountKobo);
-    const trf1 = executeTransfer({
+    const trf1 = await executeTransfer({
       userId,
       bankCode: "058",
       accountNumber: "0123456789",
@@ -241,7 +241,7 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(trf1.snapshot.ledgerBalanced, true);
 
     // Replay same transfer key: must not double-debit
-    const trf2 = executeTransfer({
+    const trf2 = await executeTransfer({
       userId,
       bankCode: "058",
       accountNumber: "0123456789",
@@ -255,10 +255,10 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(trf2.snapshot.account.balanceKobo, trf1.snapshot.account.balanceKobo);
   });
 
-  it("intercepts high-risk scam transfers with 409 SCAM_RISK_WARNING until explicitly confirmed", () => {
-    setWalletPin(userId, "7391");
+  it("intercepts high-risk scam transfers with 409 SCAM_RISK_WARNING until explicitly confirmed", async () => {
+    await setWalletPin(userId, "7391");
 
-    assert.throws(
+    await assert.rejects(
       () =>
         executeTransfer({
           userId,
@@ -274,7 +274,7 @@ describe("Double-entry kobo banking core", () => {
     );
 
     // Confirming high risk proceeds cleanly
-    const confirmed = executeTransfer({
+    const confirmed = await executeTransfer({
       userId,
       bankCode: "090004",
       accountNumber: "8123456789",
@@ -289,10 +289,10 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(confirmed.snapshot.ledgerBalanced, true);
   });
 
-  it("fulfills prepaid electricity bills with a formatted 20-digit STS token", () => {
-    setWalletPin(userId, "7391");
+  it("fulfills prepaid electricity bills with a formatted 20-digit STS token", async () => {
+    await setWalletPin(userId, "7391");
 
-    const res = payBill({
+    const res = await payBill({
       userId,
       category: "ELECTRICITY",
       provider: "IKEDC Prepaid",
@@ -308,10 +308,10 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(res.snapshot.ledgerBalanced, true);
   });
 
-  it("supports savings vaults, deposit auto-save %, lock enforcement, and flexible withdrawal", () => {
-    setWalletPin(userId, "7391");
+  it("supports savings vaults, deposit auto-save %, lock enforcement, and flexible withdrawal", async () => {
+    await setWalletPin(userId, "7391");
 
-    const { vault: lockedVault } = createSavingsVault({
+    const { vault: lockedVault } = await createSavingsVault({
       userId,
       name: "Semester Tuition",
       targetKobo: 100_000 * 100,
@@ -320,7 +320,7 @@ describe("Double-entry kobo banking core", () => {
     });
 
     // Deposit ₦10,000 -> 10% (₦1,000) auto-saved into vault
-    const dep = depositToWallet({
+    const dep = await depositToWallet({
       userId,
       amountKobo: 10_000 * 100,
       senderName: "Freelance Client",
@@ -333,7 +333,7 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(dep.snapshot.ledgerBalanced, true);
 
     // Locked vault blocks early withdrawal
-    assert.throws(
+    await assert.rejects(
       () =>
         withdrawSavingsVault({
           userId,
@@ -346,7 +346,7 @@ describe("Double-entry kobo banking core", () => {
     );
 
     // Flexible vault (lockDays = 0) allows funding and withdrawal
-    const { vault: flexVault } = createSavingsVault({
+    const { vault: flexVault } = await createSavingsVault({
       userId,
       name: "Flex Pocket",
       targetKobo: 20_000 * 100,
@@ -354,7 +354,7 @@ describe("Double-entry kobo banking core", () => {
       autoSavePct: 0,
     });
 
-    const funded = fundSavingsVault({
+    const funded = await fundSavingsVault({
       userId,
       vaultId: flexVault.id,
       amountKobo: 5_000 * 100,
@@ -363,7 +363,7 @@ describe("Double-entry kobo banking core", () => {
     });
     assert.equal(funded.snapshot.account.balanceKobo, 54_000 * 100);
 
-    const withdrawn = withdrawSavingsVault({
+    const withdrawn = await withdrawSavingsVault({
       userId,
       vaultId: flexVault.id,
       amountKobo: 2_000 * 100,
@@ -374,11 +374,10 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(withdrawn.snapshot.ledgerBalanced, true);
   });
 
-  it("enforces CBN Tier 1 daily limit and raises limits on BVN/NIN KYC upgrades", () => {
-    setWalletPin(userId, "7391");
+  it("enforces CBN Tier 1 daily limit and raises limits on BVN/NIN KYC upgrades", async () => {
+    await setWalletPin(userId, "7391");
 
-    // Seed is ₦50,000; Tier 1 daily limit is ₦50,000. Sending ₦50,000 + ₦25 fee exceeds ₦50,000 daily limit
-    depositToWallet({
+    await depositToWallet({
       userId,
       amountKobo: 100_000 * 100,
       senderName: "Scholarship",
@@ -386,7 +385,7 @@ describe("Double-entry kobo banking core", () => {
       idempotencyKey: "dep_kyc_0001",
     });
 
-    assert.throws(
+    await assert.rejects(
       () =>
         executeTransfer({
           userId,
@@ -401,13 +400,13 @@ describe("Double-entry kobo banking core", () => {
       (err) => err instanceof BankingError && err.status === 403 && err.code === "DAILY_LIMIT_EXCEEDED"
     );
 
-    const tier2 = upgradeKycTier({ userId, idType: "BVN", idNumber: "22345678901" });
+    const tier2 = await upgradeKycTier({ userId, idType: "BVN", idNumber: "22345678901" });
     assert.equal(tier2.account.kycTier, "TIER_2");
     assert.equal(tier2.account.bvnVerified, true);
     assert.equal(tier2.account.bvnLast4, "8901");
 
     // Now ₦60,000 transfer succeeds under Tier 2 (₦200,000 daily limit)
-    const okTrf = executeTransfer({
+    const okTrf = await executeTransfer({
       userId,
       bankCode: "044",
       accountNumber: "0123456789",
@@ -420,18 +419,18 @@ describe("Double-entry kobo banking core", () => {
     assert.equal(okTrf.transaction.status, "COMPLETED");
     assert.equal(okTrf.snapshot.ledgerBalanced, true);
 
-    const tier3 = upgradeKycTier({ userId, idType: "NIN", idNumber: "19876543210" });
+    const tier3 = await upgradeKycTier({ userId, idType: "NIN", idNumber: "19876543210" });
     assert.equal(tier3.account.kycTier, "TIER_3");
     assert.equal(tier3.account.ninVerified, true);
     assert.equal(tier3.account.maxBalanceKobo, null);
   });
 
-  it("resolves Nigerian bank account names deterministically in sandbox Name Enquiry", () => {
-    const a = bankingProvider.resolveAccountName("058", "0123456789");
-    const b = bankingProvider.resolveAccountName("058", "0123456789");
+  it("resolves Nigerian bank account names deterministically in sandbox Name Enquiry", async () => {
+    const a = await bankingProvider.resolveAccountName("058", "0123456789");
+    const b = await bankingProvider.resolveAccountName("058", "0123456789");
     assert.ok(a);
     assert.equal(a.verified, true);
     assert.equal(a.accountName, b?.accountName);
-    assert.equal(bankingProvider.resolveAccountName("058", "123"), null);
+    assert.equal(await bankingProvider.resolveAccountName("058", "123"), null);
   });
 });

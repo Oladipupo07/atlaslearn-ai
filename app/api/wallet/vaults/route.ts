@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { applyRateLimit } from "@/lib/rate-limit";
+import { applyDistributedRateLimit } from "@/lib/rate-limit";
 import { resolveBankingCaller } from "@/lib/banking/auth";
 import {
   createSavingsVault,
@@ -10,15 +10,19 @@ import { vaultActionSchema } from "@/lib/banking/validation";
 import { handleBankingApiError } from "@/lib/banking/http";
 
 export async function POST(req: Request) {
-  const limited = applyRateLimit(req, { namespace: "wallet-vaults", limit: 20, windowMs: 60_000 });
+  const limited = await applyDistributedRateLimit(req, {
+    namespace: "wallet-vaults",
+    limit: 20,
+    windowMs: 60_000,
+  });
   if (limited) return limited;
 
   try {
-    const { userId, holderName } = resolveBankingCaller(req);
+    const { userId, holderName } = await resolveBankingCaller(req);
     const body = vaultActionSchema.parse(await req.json());
 
     if (body.action === "CREATE") {
-      const result = createSavingsVault({
+      const result = await createSavingsVault({
         userId,
         holderName,
         name: body.name,
@@ -30,7 +34,7 @@ export async function POST(req: Request) {
     }
 
     if (body.action === "FUND") {
-      const result = fundSavingsVault({
+      const result = await fundSavingsVault({
         userId,
         holderName,
         vaultId: body.vaultId,
@@ -41,7 +45,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, ...result });
     }
 
-    const result = withdrawSavingsVault({
+    const result = await withdrawSavingsVault({
       userId,
       holderName,
       vaultId: body.vaultId,

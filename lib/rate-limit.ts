@@ -94,6 +94,10 @@ export function applyRateLimit(
     return null;
   }
 
+  return buildRateLimitResponse(result);
+}
+
+function buildRateLimitResponse(result: RateLimitResult): Response {
   return Response.json(
     {
       error: "Too many requests. Please slow down and try again shortly.",
@@ -109,4 +113,64 @@ export function applyRateLimit(
       },
     }
   );
+}
+
+/**
+ * Distributed Upstash Redis rate limiter (Stage 3 production).
+ * Uses atomic Redis REST pipeline (`INCR` + `PEXPIRE NX`) when
+ * `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set,
+ * and falls back seamlessly to the local in-memory limiter otherwise.
+ */
+export async function applyDistributedRateLimit(
+  req: Request,
+  options: RateLimitOptions
+): Promise<Response | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+
+  if (!url || !token) {
+    return applyRateLimit(req, options);
+  }
+
+  const clientId = getClientIdentifier(req);
+  const windowBucket = Math.floor(Date.now() / options.windowMs);
+  const redisKey = `atlas:rl:${options.namespace}:${clientId}:${windowBucket}`;
+
+  try {
+    const res = await fetch(`${url.replace(/\/$/, "")}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", redisKey],
+        ["PEXPIRE", redisKey, options.windowMs, "NX"],
+      ]),
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      return applyRateLimit(req, options);
+    }
+
+    const data = (await res.json()) as Array<{ result?: number }>;
+    const count = Number(data?.[0]?.result ?? 1);
+    const resetAt = (windowBucket + 1) * options.windowMs;
+    const allowed = count <= options.limit;
+
+    if (allowed) {
+      return null;
+    }
+
+    return buildRateLimitResponse({
+      allowed: false,
+      limit: options.limit,
+      remaining: 0,
+      resetAt,
+      retryAfterSeconds: Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)),
+    });
+  } catch {
+    return applyRateLimit(req, options);
+  }
 }

@@ -91,7 +91,7 @@ export interface WalletTransactionRecord {
   reference: string;
   idempotencyKey: string;
   type: WalletTxType;
-  status: "COMPLETED" | "PENDING" | "FAILED";
+  status: "COMPLETED" | "PENDING" | "FAILED" | "REVERSED";
   amountKobo: number;
   feeKobo: number;
   counterpartyName: string;

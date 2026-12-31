@@ -1,6 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { analyzeScamOffline } from "../offline-engine.ts";
-import { bankingProvider, NIGERIAN_BANKS } from "./baas-adapter.ts";
+import { BankingError } from "./errors.ts";
+import { NIGERIAN_BANKS } from "./baas-adapter.ts";
+import { getBankingProvider } from "./providers/factory.ts";
+import {
+  isPostgresEnabled,
+  pgCreateSavingsVault,
+  pgDepositByAccountNumber,
+  pgDepositToWallet,
+  pgExecuteTransfer,
+  pgFundSavingsVault,
+  pgGetOrCreateWallet,
+  pgPayBill,
+  pgReconcileTransferWebhook,
+  pgSetWalletPin,
+  pgUpgradeKycTier,
+  pgWithdrawSavingsVault,
+} from "./pg-ledger.ts";
 import {
   hashTransactionPin,
   isWeakPin,
@@ -19,24 +35,7 @@ import {
   type WalletTransactionRecord,
 } from "./types.ts";
 
-export class BankingError extends Error {
-  status: number;
-  code: string;
-  details?: Record<string, unknown>;
-
-  constructor(
-    message: string,
-    status: number = 400,
-    code: string = "BANKING_ERROR",
-    details?: Record<string, unknown>
-  ) {
-    super(message);
-    this.name = "BankingError";
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-}
+export { BankingError };
 
 interface UserLedgerState {
   account: WalletAccountRecord;
@@ -96,7 +95,8 @@ function calculateDailyOutflowKobo(state: UserLedgerState): number {
     .filter(
       (tx) =>
         tx.createdAt.startsWith(today) &&
-        (tx.type === "TRANSFER_OUT" || tx.type === "BILL_PAYMENT")
+        (tx.type === "TRANSFER_OUT" || tx.type === "BILL_PAYMENT") &&
+        tx.status !== "REVERSED"
     )
     .reduce((sum, tx) => sum + tx.amountKobo + tx.feeKobo, 0);
 }
@@ -225,125 +225,16 @@ function assertDailyLimit(state: UserLedgerState, totalDebitKobo: number): void 
   }
 }
 
-export function getOrCreateWallet(
-  userId: string,
-  holderName: string = "Atlas Scholar"
-): WalletSnapshot {
-  const store = getStore();
-  let state = store.get(userId);
-
-  if (!state) {
-    const nuban = bankingProvider.issueVirtualNuban(userId);
-    const now = new Date().toISOString();
-    const walletId = `wal_${randomBytes(6).toString("hex")}`;
-
-    const account: WalletAccountRecord = {
-      id: walletId,
-      userId,
-      holderName: holderName.trim() || "Atlas Scholar",
-      accountNumber: nuban.accountNumber,
-      bankName: nuban.bankName,
-      bankCode: nuban.bankCode,
-      currency: "NGN",
-      balanceKobo: 0,
-      kycTier: "TIER_1",
-      bvnVerified: false,
-      ninVerified: false,
-      failedPinAttempts: 0,
-      pinLockedUntil: null,
-      provider: bankingProvider.providerName,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    state = {
-      account,
-      transactions: [],
-      ledgerEntries: [],
-      vaults: [],
-      idempotencyIndex: new Map<string, WalletTransactionRecord>(),
-    };
-
-    // Seed initial sandbox welcome deposit (₦50,000) via proper double-entry ledger
-    const seedAmountKobo = 50_000 * 100;
-    account.balanceKobo = seedAmountKobo;
-    const seedTx: WalletTransactionRecord = {
-      id: `tx_${randomBytes(6).toString("hex")}`,
-      walletId,
-      reference: makeRef("DEP"),
-      idempotencyKey: `seed_${userId}`,
-      type: "DEPOSIT",
-      status: "COMPLETED",
-      amountKobo: seedAmountKobo,
-      feeKobo: 0,
-      counterpartyName: "AtlasLearn Sandbox Treasury",
-      counterpartyBank: "Sandbox Settlement",
-      narration: "Initial Sandbox Wallet Credit",
-      budgetCategory: "Other",
-      createdAt: now,
-    };
-    state.transactions.unshift(seedTx);
-    state.idempotencyIndex.set(seedTx.idempotencyKey, seedTx);
-    appendDoubleEntry(
-      state,
-      seedTx,
-      "clearing:deposit",
-      `wallet:${walletId}`,
-      seedAmountKobo,
-      account.balanceKobo
-    );
-
-    store.set(userId, state);
+function applyDepositInMemory(
+  state: UserLedgerState,
+  params: {
+    amountKobo: number;
+    senderName: string;
+    senderBank?: string;
+    narration: string;
+    idempotencyKey: string;
   }
-
-  return buildSnapshot(state);
-}
-
-export function setWalletPin(
-  userId: string,
-  pin: string,
-  currentPin?: string,
-  holderName?: string
-): WalletSnapshot {
-  getOrCreateWallet(userId, holderName);
-  const state = getStore().get(userId)!;
-
-  if (isWeakPin(pin)) {
-    throw new BankingError(
-      "PIN is too easy to guess (e.g. 0000, 1234, 1111). Choose a stronger 4-digit PIN.",
-      400,
-      "WEAK_PIN"
-    );
-  }
-
-  if (state.account.pinHash && state.account.pinSalt) {
-    if (!currentPin) {
-      throw new BankingError("Current PIN is required to change your PIN.", 400, "CURRENT_PIN_REQUIRED");
-    }
-    assertValidPin(state, currentPin);
-  }
-
-  const { hash, salt } = hashTransactionPin(pin);
-  state.account.pinHash = hash;
-  state.account.pinSalt = salt;
-  state.account.failedPinAttempts = 0;
-  state.account.pinLockedUntil = null;
-  state.account.updatedAt = new Date().toISOString();
-
-  return buildSnapshot(state);
-}
-
-export function depositToWallet(params: {
-  userId: string;
-  holderName?: string;
-  amountKobo: number;
-  senderName: string;
-  narration: string;
-  idempotencyKey: string;
-}): { snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean } {
-  getOrCreateWallet(params.userId, params.holderName);
-  const state = getStore().get(params.userId)!;
-
+): { snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean } {
   const existing = state.idempotencyIndex.get(params.idempotencyKey);
   if (existing) {
     return { snapshot: buildSnapshot(state), transaction: existing, idempotentReplay: true };
@@ -377,7 +268,7 @@ export function depositToWallet(params: {
     amountKobo: params.amountKobo,
     feeKobo: 0,
     counterpartyName: params.senderName,
-    counterpartyBank: "NIP Instant Transfer",
+    counterpartyBank: params.senderBank || "NIP Instant Transfer",
     narration: params.narration,
     budgetCategory: "Other",
     createdAt: now,
@@ -431,7 +322,175 @@ export function depositToWallet(params: {
   return { snapshot: buildSnapshot(state), transaction: tx, idempotentReplay: false };
 }
 
-export function executeTransfer(params: {
+export async function getOrCreateWallet(
+  userId: string,
+  holderName: string = "Atlas Scholar"
+): Promise<WalletSnapshot> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgGetOrCreateWallet(userId, holderName, provider);
+  }
+
+  const store = getStore();
+  let state = store.get(userId);
+
+  if (!state) {
+    const nuban = await provider.issueVirtualNuban(userId, holderName);
+    const now = new Date().toISOString();
+    const walletId = `wal_${randomBytes(6).toString("hex")}`;
+
+    const account: WalletAccountRecord = {
+      id: walletId,
+      userId,
+      holderName: holderName.trim() || "Atlas Scholar",
+      accountNumber: nuban.accountNumber,
+      bankName: nuban.bankName,
+      bankCode: nuban.bankCode,
+      currency: "NGN",
+      balanceKobo: 0,
+      kycTier: "TIER_1",
+      bvnVerified: false,
+      ninVerified: false,
+      failedPinAttempts: 0,
+      pinLockedUntil: null,
+      provider: provider.providerName,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    state = {
+      account,
+      transactions: [],
+      ledgerEntries: [],
+      vaults: [],
+      idempotencyIndex: new Map<string, WalletTransactionRecord>(),
+    };
+
+    // Seed initial sandbox welcome deposit (₦50,000) ONLY in sandbox mode
+    if (provider.providerName === "sandbox") {
+      const seedAmountKobo = 50_000 * 100;
+      account.balanceKobo = seedAmountKobo;
+      const seedTx: WalletTransactionRecord = {
+        id: `tx_${randomBytes(6).toString("hex")}`,
+        walletId,
+        reference: makeRef("DEP"),
+        idempotencyKey: `seed_${userId}`,
+        type: "DEPOSIT",
+        status: "COMPLETED",
+        amountKobo: seedAmountKobo,
+        feeKobo: 0,
+        counterpartyName: "AtlasLearn Sandbox Treasury",
+        counterpartyBank: "Sandbox Settlement",
+        narration: "Initial Sandbox Wallet Credit",
+        budgetCategory: "Other",
+        createdAt: now,
+      };
+      state.transactions.unshift(seedTx);
+      state.idempotencyIndex.set(seedTx.idempotencyKey, seedTx);
+      appendDoubleEntry(
+        state,
+        seedTx,
+        "clearing:deposit",
+        `wallet:${walletId}`,
+        seedAmountKobo,
+        account.balanceKobo
+      );
+    }
+
+    store.set(userId, state);
+  }
+
+  return buildSnapshot(state);
+}
+
+export async function setWalletPin(
+  userId: string,
+  pin: string,
+  currentPin?: string,
+  holderName: string = "Atlas Scholar"
+): Promise<WalletSnapshot> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgSetWalletPin(userId, pin, currentPin, holderName, provider);
+  }
+
+  await getOrCreateWallet(userId, holderName);
+  const state = getStore().get(userId)!;
+
+  if (isWeakPin(pin)) {
+    throw new BankingError(
+      "PIN is too easy to guess (e.g. 0000, 1234, 1111). Choose a stronger 4-digit PIN.",
+      400,
+      "WEAK_PIN"
+    );
+  }
+
+  if (state.account.pinHash && state.account.pinSalt) {
+    if (!currentPin) {
+      throw new BankingError("Current PIN is required to change your PIN.", 400, "CURRENT_PIN_REQUIRED");
+    }
+    assertValidPin(state, currentPin);
+  }
+
+  const { hash, salt } = hashTransactionPin(pin);
+  state.account.pinHash = hash;
+  state.account.pinSalt = salt;
+  state.account.failedPinAttempts = 0;
+  state.account.pinLockedUntil = null;
+  state.account.updatedAt = new Date().toISOString();
+
+  return buildSnapshot(state);
+}
+
+export async function depositToWallet(params: {
+  userId: string;
+  holderName?: string;
+  amountKobo: number;
+  senderName: string;
+  narration: string;
+  idempotencyKey: string;
+}): Promise<{ snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean }> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgDepositToWallet(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
+  const state = getStore().get(params.userId)!;
+  return applyDepositInMemory(state, params);
+}
+
+/**
+ * Credits a user's wallet by their 10-digit Virtual NUBAN when an inbound
+ * BaaS webhook (`deposit.settled` / `account.credited`) arrives.
+ */
+export async function depositByAccountNumber(params: {
+  accountNumber: string;
+  amountKobo: number;
+  senderName: string;
+  senderBank?: string;
+  narration: string;
+  idempotencyKey: string;
+}): Promise<{ snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean }> {
+  if (isPostgresEnabled()) {
+    return pgDepositByAccountNumber(params);
+  }
+
+  const store = getStore();
+  for (const state of store.values()) {
+    if (state.account.accountNumber === params.accountNumber) {
+      return applyDepositInMemory(state, params);
+    }
+  }
+
+  throw new BankingError(
+    `No wallet found for virtual NUBAN ${params.accountNumber}.`,
+    404,
+    "WALLET_NOT_FOUND"
+  );
+}
+
+export async function executeTransfer(params: {
   userId: string;
   holderName?: string;
   bankCode: string;
@@ -442,8 +501,13 @@ export function executeTransfer(params: {
   pin: string;
   idempotencyKey: string;
   confirmHighRisk?: boolean;
-}): { snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean } {
-  getOrCreateWallet(params.userId, params.holderName);
+}): Promise<{ snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean }> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgExecuteTransfer(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
   const state = getStore().get(params.userId)!;
 
   const existing = state.idempotencyIndex.get(params.idempotencyKey);
@@ -476,11 +540,13 @@ export function executeTransfer(params: {
   assertValidPin(state, params.pin);
 
   const reference = makeRef("NIP");
-  const nipResult = bankingProvider.executeNipTransfer({
+  const nipResult = await provider.executeNipTransfer({
     bankCode: bank.code,
     accountNumber: params.accountNumber,
     amountKobo: params.amountKobo,
     reference,
+    recipientName: params.recipientName,
+    narration: params.narration,
   });
 
   const totalDebitKobo = params.amountKobo + nipResult.feeKobo;
@@ -544,7 +610,82 @@ export function executeTransfer(params: {
   return { snapshot: buildSnapshot(state), transaction: tx, idempotentReplay: false };
 }
 
-export function payBill(params: {
+/**
+ * Reconciles async NIP transfer settlement or reversal callbacks from BaaS webhooks.
+ */
+export async function reconcileTransferWebhook(params: {
+  reference: string;
+  outcome: "COMPLETED" | "REVERSED";
+  reason?: string;
+}): Promise<{ updated: boolean; idempotentReplay: boolean; status: WalletTransactionRecord["status"] }> {
+  if (isPostgresEnabled()) {
+    return pgReconcileTransferWebhook(params);
+  }
+
+  const store = getStore();
+  for (const state of store.values()) {
+    const tx = state.transactions.find((t) => t.reference === params.reference);
+    if (!tx) continue;
+
+    if (tx.status === params.outcome) {
+      return { updated: false, idempotentReplay: true, status: tx.status };
+    }
+
+    if (params.outcome === "COMPLETED") {
+      tx.status = "COMPLETED";
+      return { updated: true, idempotentReplay: false, status: "COMPLETED" };
+    }
+
+    // Reversal: credit principal + fee back with balanced double-entry rows
+    const refundTotal = tx.amountKobo + tx.feeKobo;
+    state.account.balanceKobo += refundTotal;
+    state.account.updatedAt = new Date().toISOString();
+    tx.status = "REVERSED";
+
+    const revTx: WalletTransactionRecord = {
+      id: `tx_${randomBytes(6).toString("hex")}`,
+      walletId: state.account.id,
+      reference: makeRef("REV"),
+      idempotencyKey: `rev:${tx.reference}`,
+      type: "DEPOSIT",
+      status: "COMPLETED",
+      amountKobo: refundTotal,
+      feeKobo: 0,
+      counterpartyName: "NIP Transfer Reversal",
+      counterpartyBank: tx.counterpartyBank,
+      narration: params.reason || `Reversal for failed transfer ${tx.reference}`,
+      budgetCategory: "Other",
+      createdAt: new Date().toISOString(),
+    };
+    state.transactions.unshift(revTx);
+    state.idempotencyIndex.set(revTx.idempotencyKey, revTx);
+
+    appendDoubleEntry(
+      state,
+      revTx,
+      "clearing:nip",
+      `wallet:${state.account.id}`,
+      tx.amountKobo,
+      state.account.balanceKobo - tx.feeKobo
+    );
+    if (tx.feeKobo > 0) {
+      appendDoubleEntry(
+        state,
+        revTx,
+        "revenue:nip_fees",
+        `wallet:${state.account.id}`,
+        tx.feeKobo,
+        state.account.balanceKobo
+      );
+    }
+
+    return { updated: true, idempotentReplay: false, status: "REVERSED" };
+  }
+
+  throw new BankingError(`Transfer reference ${params.reference} not found.`, 404, "TX_NOT_FOUND");
+}
+
+export async function payBill(params: {
   userId: string;
   holderName?: string;
   category: BillCategory;
@@ -554,8 +695,13 @@ export function payBill(params: {
   amountKobo: number;
   pin: string;
   idempotencyKey: string;
-}): { snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean } {
-  getOrCreateWallet(params.userId, params.holderName);
+}): Promise<{ snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean }> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgPayBill(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
   const state = getStore().get(params.userId)!;
 
   const existing = state.idempotencyIndex.get(params.idempotencyKey);
@@ -566,7 +712,7 @@ export function payBill(params: {
   assertValidPin(state, params.pin);
 
   const reference = makeRef("BILL");
-  const result = bankingProvider.fulfillBillPayment({
+  const result = await provider.fulfillBillPayment({
     category: params.category,
     provider: params.provider,
     customerRef: params.customerRef,
@@ -635,15 +781,20 @@ export function payBill(params: {
   return { snapshot: buildSnapshot(state), transaction: tx, idempotentReplay: false };
 }
 
-export function createSavingsVault(params: {
+export async function createSavingsVault(params: {
   userId: string;
   holderName?: string;
   name: string;
   targetKobo: number;
   lockDays: number;
   autoSavePct: number;
-}): { snapshot: WalletSnapshot; vault: SavingsVaultRecord } {
-  getOrCreateWallet(params.userId, params.holderName);
+}): Promise<{ snapshot: WalletSnapshot; vault: SavingsVaultRecord }> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgCreateSavingsVault(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
   const state = getStore().get(params.userId)!;
 
   const now = new Date();
@@ -667,15 +818,20 @@ export function createSavingsVault(params: {
   return { snapshot: buildSnapshot(state), vault };
 }
 
-export function fundSavingsVault(params: {
+export async function fundSavingsVault(params: {
   userId: string;
   holderName?: string;
   vaultId: string;
   amountKobo: number;
   pin: string;
   idempotencyKey: string;
-}): { snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean } {
-  getOrCreateWallet(params.userId, params.holderName);
+}): Promise<{ snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean }> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgFundSavingsVault(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
   const state = getStore().get(params.userId)!;
 
   const existing = state.idempotencyIndex.get(params.idempotencyKey);
@@ -728,15 +884,20 @@ export function fundSavingsVault(params: {
   return { snapshot: buildSnapshot(state), transaction: tx, idempotentReplay: false };
 }
 
-export function withdrawSavingsVault(params: {
+export async function withdrawSavingsVault(params: {
   userId: string;
   holderName?: string;
   vaultId: string;
   amountKobo: number;
   pin: string;
   idempotencyKey: string;
-}): { snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean } {
-  getOrCreateWallet(params.userId, params.holderName);
+}): Promise<{ snapshot: WalletSnapshot; transaction: WalletTransactionRecord; idempotentReplay: boolean }> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgWithdrawSavingsVault(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
   const state = getStore().get(params.userId)!;
 
   const existing = state.idempotencyIndex.get(params.idempotencyKey);
@@ -802,18 +963,27 @@ export function withdrawSavingsVault(params: {
   return { snapshot: buildSnapshot(state), transaction: tx, idempotentReplay: false };
 }
 
-export function upgradeKycTier(params: {
+export async function upgradeKycTier(params: {
   userId: string;
   holderName?: string;
   idType: "BVN" | "NIN";
   idNumber: string;
-}): WalletSnapshot {
-  getOrCreateWallet(params.userId, params.holderName);
+}): Promise<WalletSnapshot> {
+  const provider = getBankingProvider();
+  if (isPostgresEnabled()) {
+    return pgUpgradeKycTier(params, provider);
+  }
+
+  await getOrCreateWallet(params.userId, params.holderName);
   const state = getStore().get(params.userId)!;
 
-  const check = bankingProvider.verifyIdentity(params.idType, params.idNumber);
+  const check = await provider.verifyIdentity(params.idType, params.idNumber);
   if (!check.verified) {
-    throw new BankingError(`Unable to verify ${params.idType}. Check the 11-digit number.`, 400, "KYC_FAILED");
+    throw new BankingError(
+      `Unable to verify ${params.idType}. Check the 11-digit number.`,
+      400,
+      "KYC_FAILED"
+    );
   }
 
   if (params.idType === "BVN") {

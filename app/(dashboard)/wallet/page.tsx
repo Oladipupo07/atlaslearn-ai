@@ -66,6 +66,15 @@ export default function WalletPage() {
   const userDisplayName = user?.displayName;
 
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
+  const [runtimeMode, setRuntimeMode] = useState<{
+    storage: "postgres" | "memory";
+    provider: "sandbox" | "anchor" | "bloc";
+    billsProvider: "vtpass" | "sandbox";
+    kycProvider: "dojah" | "sandbox";
+    authMode: string;
+    rateLimitStore: "upstash-redis" | "memory";
+    webhooksConfigured: boolean;
+  } | null>(null);
   const [nowTs, setNowTs] = useState(0);
   const [banks, setBanks] = useState<NigerianBank[]>([]);
   const [billProviders, setBillProviders] = useState<Record<BillCategory, string[]>>({
@@ -124,7 +133,7 @@ export default function WalletPage() {
     setTimeout(() => setToast(null), 4500);
   };
 
-  const getCallerHeaders = useCallback((): HeadersInit => {
+  const getCallerHeaders = useCallback(async (): Promise<Record<string, string>> => {
     let callerId = userId;
     if (!callerId && typeof window !== "undefined") {
       let guestId = localStorage.getItem("atlaslearn_guest_wallet_id");
@@ -134,12 +143,26 @@ export default function WalletPage() {
       }
       callerId = guestId;
     }
-    return {
+
+    const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "x-atlas-user-id": callerId || "guest_default",
       "x-atlas-user-name": userDisplayName || guestName || "Atlas Scholar",
     };
-  }, [userId, userDisplayName, guestName]);
+
+    if (user && typeof user.getIdToken === "function") {
+      try {
+        const idToken = await user.getIdToken();
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+      } catch {
+        // Fall back to scoped headers in offline/sandbox mode
+      }
+    }
+
+    return headers;
+  }, [user, userId, userDisplayName, guestName]);
 
   const syncTransactionToBudgetLedger = useCallback(
     (tx: WalletTransactionRecord) => {
@@ -178,8 +201,9 @@ export default function WalletPage() {
   const loadWallet = useCallback(async () => {
     setLoading(true);
     try {
+      const headers = await getCallerHeaders();
       const res = await fetch("/api/wallet", {
-        headers: getCallerHeaders(),
+        headers,
         cache: "no-store",
       });
       if (res.ok) {
@@ -193,6 +217,7 @@ export default function WalletPage() {
           totalDebitsKobo: data.totalDebitsKobo,
           totalCreditsKobo: data.totalCreditsKobo,
         });
+        if (data.runtimeMode) setRuntimeMode(data.runtimeMode);
         setNowTs(Date.now());
         if (Array.isArray(data.banks)) setBanks(data.banks);
         if (data.billProviders) setBillProviders(data.billProviders);
@@ -226,10 +251,13 @@ export default function WalletPage() {
     }
     let cancelled = false;
     queueMicrotask(() => setResolvingName(true));
-    fetch(
-      `/api/wallet/transfer?bankCode=${encodeURIComponent(bankCode)}&accountNumber=${encodeURIComponent(accountNumber)}`,
-      { headers: getCallerHeaders() }
-    )
+    getCallerHeaders()
+      .then((headers) =>
+        fetch(
+          `/api/wallet/transfer?bankCode=${encodeURIComponent(bankCode)}&accountNumber=${encodeURIComponent(accountNumber)}`,
+          { headers }
+        )
+      )
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled) {
@@ -263,7 +291,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/deposit", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify({
           amountKobo: nairaToKobo(amtNaira),
           senderName: depositSender.trim() || "Sandbox NIP Inflow",
@@ -290,7 +318,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/transfer", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -354,7 +382,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/bills", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify({
           category: billCategory,
           provider: billProvider,
@@ -393,7 +421,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/vaults", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify({
           action: "CREATE",
           name: vaultName.trim(),
@@ -431,7 +459,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/vaults", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify({
           action,
           vaultId,
@@ -463,7 +491,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/pin", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify({
           pin: newPin,
           ...(snapshot?.account.hasPin ? { currentPin } : {}),
@@ -489,7 +517,7 @@ export default function WalletPage() {
     try {
       const res = await fetch("/api/wallet/kyc", {
         method: "POST",
-        headers: getCallerHeaders(),
+        headers: await getCallerHeaders(),
         body: JSON.stringify({ idType: kycType, idNumber: kycNumber }),
       });
       const data = await res.json();
@@ -590,7 +618,11 @@ export default function WalletPage() {
                     {account.bankName}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-                    Stage 2 Sandbox Core
+                    {runtimeMode && runtimeMode.provider !== "sandbox"
+                      ? `Live ${runtimeMode.provider.toUpperCase()} Rail`
+                      : runtimeMode?.storage === "postgres"
+                        ? "Stage 3 PostgreSQL + Sandbox"
+                        : "Stage 3 Ready (Sandbox)"}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">{account.holderName}</p>
@@ -653,14 +685,25 @@ export default function WalletPage() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowDepositModal(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition shadow-md shadow-primary/20"
-              >
-                <Plus className="w-4 h-4" />
-                Fund Wallet
-              </button>
+              {runtimeMode && runtimeMode.provider !== "sandbox" ? (
+                <button
+                  type="button"
+                  onClick={handleCopyNuban}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition shadow-md shadow-primary/20"
+                >
+                  {copiedNuban ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {copiedNuban ? "NUBAN Copied" : "Copy NUBAN to Fund"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowDepositModal(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition shadow-md shadow-primary/20"
+                >
+                  <Plus className="w-4 h-4" />
+                  Fund Wallet
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab("transfer")}
@@ -1314,6 +1357,83 @@ export default function WalletPage() {
                   </table>
                 </div>
               </div>
+
+              {runtimeMode && (
+                <div className="surface-card rounded-2xl p-6 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <h3 className="text-sm font-bold">Stage 3 Live Infrastructure Status</h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Auto-switches from Sandbox to Live rails as soon as environment keys are configured.
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
+                      Webhook: /api/wallet/webhooks/baas
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                    {[
+                      {
+                        label: "Ledger DB",
+                        value: runtimeMode.storage === "postgres" ? "PostgreSQL ACID" : "Sandbox Memory",
+                        live: runtimeMode.storage === "postgres",
+                      },
+                      {
+                        label: "BaaS Rail",
+                        value: runtimeMode.provider.toUpperCase(),
+                        live: runtimeMode.provider !== "sandbox",
+                      },
+                      {
+                        label: "Bills Engine",
+                        value: runtimeMode.billsProvider === "vtpass" ? "VTpass Live" : "Sandbox",
+                        live: runtimeMode.billsProvider === "vtpass",
+                      },
+                      {
+                        label: "KYC Engine",
+                        value: runtimeMode.kycProvider === "dojah" ? "Dojah Live" : "Sandbox",
+                        live: runtimeMode.kycProvider === "dojah",
+                      },
+                      {
+                        label: "Auth Mode",
+                        value:
+                          runtimeMode.authMode === "firebase-jwt-strict"
+                            ? "Firebase JWT Strict"
+                            : runtimeMode.authMode === "firebase-jwt-optional"
+                              ? "Firebase JWT Ready"
+                              : "Sandbox Header",
+                        live: runtimeMode.authMode.startsWith("firebase-jwt"),
+                      },
+                      {
+                        label: "Rate Limiter & Hooks",
+                        value:
+                          runtimeMode.rateLimitStore === "upstash-redis" && runtimeMode.webhooksConfigured
+                            ? "Redis + HMAC Armed"
+                            : runtimeMode.webhooksConfigured
+                              ? "HMAC Webhooks Armed"
+                              : "Local Window",
+                        live: runtimeMode.rateLimitStore === "upstash-redis" || runtimeMode.webhooksConfigured,
+                      },
+                    ].map((item) => (
+                      <div
+                        key={item.label}
+                        className="p-3 rounded-xl border border-border bg-background/60 flex flex-col gap-1"
+                      >
+                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+                          {item.label}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-xs font-bold font-mono",
+                            item.live ? "text-emerald-500" : "text-amber-500"
+                          )}
+                        >
+                          {item.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

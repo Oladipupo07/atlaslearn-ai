@@ -22,6 +22,13 @@ export const BILL_PROVIDERS: Record<BillCategory, string[]> = {
   CABLE: ["DStv", "GOtv", "StarTimes"],
 };
 
+export interface VirtualNubanResult {
+  accountNumber: string;
+  bankName: string;
+  bankCode: string;
+  providerAccountRef?: string;
+}
+
 export interface NameEnquiryResult {
   accountNumber: string;
   bankCode: string;
@@ -47,30 +54,33 @@ export interface KycCheckResult {
   verified: boolean;
   last4: string;
   providerRef: string;
+  matchedName?: string;
 }
 
 /**
- * Provider-agnostic Nigerian BaaS adapter interface.
- * Stage 2 uses SandboxBaasAdapter; Stage 3 swaps in live Anchor / Bloc / SafeHaven + VTpass + Dojah.
+ * Provider-agnostic async Nigerian BaaS adapter interface.
+ * Supports SandboxBaasAdapter (zero-config dev/test) as well as live Anchor & Bloc adapters.
  */
 export interface BankingProviderAdapter {
   readonly providerName: "sandbox" | "anchor" | "bloc" | "safehaven";
-  issueVirtualNuban(userId: string): { accountNumber: string; bankName: string; bankCode: string };
-  resolveAccountName(bankCode: string, accountNumber: string): NameEnquiryResult | null;
+  issueVirtualNuban(userId: string, holderName?: string): Promise<VirtualNubanResult>;
+  resolveAccountName(bankCode: string, accountNumber: string): Promise<NameEnquiryResult | null>;
   executeNipTransfer(params: {
     bankCode: string;
     accountNumber: string;
     amountKobo: number;
     reference: string;
-  }): NipTransferResult;
+    recipientName?: string;
+    narration?: string;
+  }): Promise<NipTransferResult>;
   fulfillBillPayment(params: {
     category: BillCategory;
     provider: string;
     customerRef: string;
     amountKobo: number;
     reference: string;
-  }): BillFulfillmentResult;
-  verifyIdentity(idType: "BVN" | "NIN", idNumber: string): KycCheckResult;
+  }): Promise<BillFulfillmentResult>;
+  verifyIdentity(idType: "BVN" | "NIN", idNumber: string): Promise<KycCheckResult>;
 }
 
 const SAMPLE_FIRST_NAMES = [
@@ -109,7 +119,7 @@ function deterministicHash(input: string): number {
 }
 
 /**
- * CBN NIP transfer fee schedule (sandbox-accurate):
+ * CBN NIP transfer fee schedule:
  * <= ₦5,000 -> ₦10 | <= ₦50,000 -> ₦25 | > ₦50,000 -> ₦50
  */
 export function calculateNipFeeKobo(amountKobo: number): number {
@@ -121,17 +131,18 @@ export function calculateNipFeeKobo(amountKobo: number): number {
 export class SandboxBaasAdapter implements BankingProviderAdapter {
   readonly providerName = "sandbox" as const;
 
-  issueVirtualNuban(userId: string) {
+  async issueVirtualNuban(userId: string): Promise<VirtualNubanResult> {
     const h = deterministicHash(`atlas_nuban_${userId}`);
     const tail = String(h).padStart(8, "0").slice(-8);
     return {
       accountNumber: `90${tail}`,
       bankName: "AtlasLearn Sandbox MFB",
       bankCode: "090999",
+      providerAccountRef: `SBX-ACCT-${tail}`,
     };
   }
 
-  resolveAccountName(bankCode: string, accountNumber: string): NameEnquiryResult | null {
+  async resolveAccountName(bankCode: string, accountNumber: string): Promise<NameEnquiryResult | null> {
     const bank = NIGERIAN_BANKS.find((b) => b.code === bankCode);
     if (!bank || !/^\d{10}$/.test(accountNumber)) return null;
 
@@ -148,12 +159,12 @@ export class SandboxBaasAdapter implements BankingProviderAdapter {
     };
   }
 
-  executeNipTransfer(params: {
+  async executeNipTransfer(params: {
     bankCode: string;
     accountNumber: string;
     amountKobo: number;
     reference: string;
-  }): NipTransferResult {
+  }): Promise<NipTransferResult> {
     return {
       providerRef: `NIP-SBX-${params.reference}`,
       status: "COMPLETED",
@@ -161,18 +172,18 @@ export class SandboxBaasAdapter implements BankingProviderAdapter {
     };
   }
 
-  fulfillBillPayment(params: {
+  async fulfillBillPayment(params: {
     category: BillCategory;
     provider: string;
     customerRef: string;
     amountKobo: number;
     reference: string;
-  }): BillFulfillmentResult {
+  }): Promise<BillFulfillmentResult> {
     const feeKobo = params.category === "ELECTRICITY" || params.category === "CABLE" ? 100 * 100 : 0;
     let token: string | undefined;
 
     if (params.category === "ELECTRICITY") {
-      // Generate realistic 20-digit STS prepaid electricity token formatted in 4-digit groups
+      // Realistic 20-digit STS prepaid electricity token formatted in 4-digit groups
       const h1 = String(deterministicHash(`${params.reference}_1`)).padStart(10, "7").slice(-10);
       const h2 = String(deterministicHash(`${params.reference}_2`)).padStart(10, "3").slice(-10);
       const digits = `${h1}${h2}`;
@@ -187,7 +198,7 @@ export class SandboxBaasAdapter implements BankingProviderAdapter {
     };
   }
 
-  verifyIdentity(idType: "BVN" | "NIN", idNumber: string): KycCheckResult {
+  async verifyIdentity(idType: "BVN" | "NIN", idNumber: string): Promise<KycCheckResult> {
     return {
       verified: /^\d{11}$/.test(idNumber),
       last4: idNumber.slice(-4),
@@ -196,4 +207,5 @@ export class SandboxBaasAdapter implements BankingProviderAdapter {
   }
 }
 
-export const bankingProvider: BankingProviderAdapter = new SandboxBaasAdapter();
+export const sandboxBankingProvider = new SandboxBaasAdapter();
+export const bankingProvider: BankingProviderAdapter = sandboxBankingProvider;
