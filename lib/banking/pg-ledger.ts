@@ -49,12 +49,20 @@ export function getPgPool(): PgPoolLike {
   }
 
   if (!globalPg.__atlasLearnPgPool) {
-    globalPg.__atlasLearnPgPool = new Pool({
+    const pool = new Pool({
       connectionString,
       max: 10,
       idleTimeoutMillis: 30_000,
-      ssl: connectionString.includes("localhost") ? undefined : { rejectUnauthorized: false },
+      connectionTimeoutMillis: 15_000,
+      ...(connectionString.includes("localhost") || connectionString.includes("sslmode=")
+        ? {}
+        : { ssl: { rejectUnauthorized: false } }),
     });
+    // Handle idle disconnects cleanly when Neon compute scales to zero
+    pool.on("error", (err) => {
+      console.warn("[pg-pool] Idle client closed (Neon scale-to-zero or network reset):", err.message);
+    });
+    globalPg.__atlasLearnPgPool = pool;
   }
   return globalPg.__atlasLearnPgPool as unknown as PgPoolLike;
 }
