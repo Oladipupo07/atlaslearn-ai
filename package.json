@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test tests/offline-engine.test.mjs tests/security-storage.test.mjs"
+    "test": "node --experimental-strip-types --test tests/offline-engine.test.mjs tests/security-storage.test.mjs tests/banking-core.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.3.0",
@@ -23,7 +23,8 @@
     "react-markdown": "^10.1.0",
     "recharts": "^3.8.1",
     "remark-gfm": "^4.0.1",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

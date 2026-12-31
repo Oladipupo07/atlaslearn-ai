@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 const CORE_ROUTES = [
   "/",
   "/dashboard",
+  "/wallet",
   "/budget",
   "/roadmap",
   "/report",
@@ -48,7 +49,7 @@ export function OfflineServiceWorker() {
             } catch {}
           });
 
-          const cache = await caches.open("atlaslearn-offline-v3");
+          const cache = await caches.open("atlaslearn-offline-v4");
           for (const route of CORE_ROUTES) {
             if (isCancelled) break;
             try {

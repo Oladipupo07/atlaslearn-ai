@@ -22,6 +22,7 @@ import {
   Wifi,
   WifiOff,
   ChevronRight,
+  Landmark,
 } from "lucide-react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ const navSections = [
     label: "Workspace",
     items: [
       { name: "Overview", href: "/dashboard", icon: LayoutDashboard, badge: null },
+      { name: "AtlasBank Wallet", href: "/wallet", icon: Landmark, badge: "BANK" },
       { name: "Budget Ledger", href: "/budget", icon: Wallet, badge: null },
       { name: "Financial Report", href: "/report", icon: ClipboardList, badge: null },
     ],

@@ -1,8 +1,9 @@
-const CACHE_NAME = "atlaslearn-offline-v3";
+const CACHE_NAME = "atlaslearn-offline-v4";
 
 const APP_ROUTES = [
   "/",
   "/dashboard",
+  "/wallet",
   "/budget",
   "/roadmap",
   "/report",

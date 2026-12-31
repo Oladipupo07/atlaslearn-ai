@@ -20,6 +20,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: "Financial Command Center",
     subtitle: "Real-time cash flow telemetry, growth milestones, and AI insights",
   },
+  "/wallet": {
+    title: "AtlasBank Digital Wallet",
+    subtitle: "Virtual NUBAN, NIP transfers with Scam Shield, bill payments & locked vaults",
+  },
   "/budget": {
     title: "Budget & Expense Ledger",
     subtitle: "Daily income allocation, category tracking, and savings velocity",

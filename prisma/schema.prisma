@@ -1,0 +1,121 @@
+// Production PostgreSQL schema (Neon / Supabase) for AtlasLearn Digital Banking Core
+// All monetary columns use BigInt integer kobo (e.g. ₦1,000.00 = 100000 kobo).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum KycTier {
+  TIER_1
+  TIER_2
+  TIER_3
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum TransactionType {
+  DEPOSIT
+  TRANSFER_OUT
+  TRANSFER_IN
+  BILL_PAYMENT
+  VAULT_LOCK
+  VAULT_UNLOCK
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+model WalletAccount {
+  id                  String            @id @default(cuid())
+  userId              String            @unique
+  holderName          String
+  accountNumber       String            @unique // 10-digit virtual NUBAN
+  bankName            String            @default("AtlasLearn Sandbox MFB")
+  bankCode            String            @default("090999")
+  currency            String            @default("NGN")
+  balanceKobo         BigInt            @default(0)
+  kycTier             KycTier           @default(TIER_1)
+  bvnVerified         Boolean           @default(false)
+  ninVerified         Boolean           @default(false)
+  bvnLast4            String?
+  ninLast4            String?
+  pinHash             String?
+  pinSalt             String?
+  failedPinAttempts   Int               @default(0)
+  pinLockedUntil      DateTime?
+  provider            String            @default("sandbox")
+  providerAccountRef  String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  transactions        BankTransaction[]
+  ledgerEntries       LedgerEntry[]
+  vaults              SavingsVault[]
+}
+
+model BankTransaction {
+  id                  String            @id @default(cuid())
+  walletId            String
+  wallet              WalletAccount     @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  reference           String            @unique
+  idempotencyKey      String            @unique
+  type                TransactionType
+  status              TransactionStatus @default(COMPLETED)
+  amountKobo          BigInt
+  feeKobo             BigInt            @default(0)
+  counterpartyName    String
+  counterpartyBank    String?
+  counterpartyAccount String?
+  narration           String
+  category            String            @default("Other")
+  scamRiskLevel       String?
+  metadataJson        Json?
+  createdAt           DateTime          @default(now())
+
+  ledgerEntries       LedgerEntry[]
+
+  @@index([walletId, createdAt])
+}
+
+model LedgerEntry {
+  id                String           @id @default(cuid())
+  transactionId     String
+  transaction       BankTransaction  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  walletId          String?
+  wallet            WalletAccount?   @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  ledgerAccount     String           // e.g. "wallet:<id>", "vault:<id>", "clearing:nip", "clearing:bills"
+  direction         LedgerDirection
+  amountKobo        BigInt
+  balanceAfterKobo  BigInt?
+  createdAt         DateTime         @default(now())
+
+  @@index([ledgerAccount, createdAt])
+  @@index([transactionId])
+}
+
+model SavingsVault {
+  id                String        @id @default(cuid())
+  walletId          String
+  wallet            WalletAccount @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  name              String
+  targetKobo        BigInt
+  balanceKobo       BigInt        @default(0)
+  lockedUntil       DateTime?
+  autoSavePct       Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([walletId])
+}
