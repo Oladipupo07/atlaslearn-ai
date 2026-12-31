@@ -71,7 +71,7 @@ export interface WalletAccountRecord {
   pinSalt?: string;
   failedPinAttempts: number;
   pinLockedUntil?: string | null;
-  provider: "sandbox" | "anchor" | "bloc" | "safehaven";
+  provider: "sandbox" | "monnify" | "anchor" | "bloc" | "safehaven";
   createdAt: string;
   updatedAt: string;
 }

@@ -68,9 +68,9 @@ export default function WalletPage() {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [runtimeMode, setRuntimeMode] = useState<{
     storage: "postgres" | "memory";
-    provider: "sandbox" | "anchor" | "bloc";
+    provider: "sandbox" | "monnify" | "anchor" | "bloc";
     billsProvider: "vtpass" | "sandbox";
-    kycProvider: "dojah" | "sandbox";
+    kycProvider: "dojah" | "monnify" | "sandbox";
     authMode: string;
     rateLimitStore: "upstash-redis" | "memory";
     webhooksConfigured: boolean;
@@ -1390,8 +1390,13 @@ export default function WalletPage() {
                       },
                       {
                         label: "KYC Engine",
-                        value: runtimeMode.kycProvider === "dojah" ? "Dojah Live" : "Sandbox",
-                        live: runtimeMode.kycProvider === "dojah",
+                        value:
+                          runtimeMode.kycProvider === "dojah"
+                            ? "Dojah Live"
+                            : runtimeMode.kycProvider === "monnify"
+                              ? "Monnify Live"
+                              : "Sandbox",
+                        live: runtimeMode.kycProvider !== "sandbox",
                       },
                       {
                         label: "Auth Mode",

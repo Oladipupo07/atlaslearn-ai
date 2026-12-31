@@ -11,6 +11,10 @@ import {
   BlocBaasAdapter,
   verifyBlocWebhookSignature,
 } from "../lib/banking/providers/bloc.ts";
+import {
+  MonnifyBaasAdapter,
+  verifyMonnifyWebhookSignature,
+} from "../lib/banking/providers/monnify.ts";
 import { VtpassBillsClient } from "../lib/banking/providers/vtpass.ts";
 import { DojahKycClient } from "../lib/banking/providers/dojah.ts";
 import {
@@ -268,6 +272,86 @@ describe("Stage 3 Live Provider Adapters (Anchor, Bloc, VTpass, Dojah)", () => {
     const sig = createHmac("sha256", "sec_bloc").update(raw).digest("hex");
     assert.equal(verifyBlocWebhookSignature(raw, sig, "sec_bloc"), true);
     assert.equal(verifyBlocWebhookSignature(raw, "0000", "sec_bloc"), false);
+  });
+
+  it("MonnifyBaasAdapter authenticates via OAuth, issues Reserved NUBAN, resolves Name Enquiry, sends NIP transfer, and checks HMAC-SHA512", async () => {
+    let authCalls = 0;
+    let lastTransferBody = null;
+
+    const mockFetch = async (url, init) => {
+      const u = String(url);
+      if (u.endsWith("/api/v1/auth/login")) {
+        authCalls += 1;
+        return Response.json({
+          requestSuccessful: true,
+          responseBody: { accessToken: "mnfy_tok_123", expiresIn: 3600 },
+        });
+      }
+      if (u.endsWith("/api/v2/bank-transfer/reserved-accounts")) {
+        return Response.json({
+          requestSuccessful: true,
+          responseBody: {
+            accountReference: "atlas_u3",
+            accounts: [
+              {
+                bankCode: "50515",
+                bankName: "Moniepoint Microfinance Bank",
+                accountNumber: "8123456780",
+              },
+            ],
+          },
+        });
+      }
+      if (u.includes("/api/v2/disbursements/account/validate")) {
+        return Response.json({
+          requestSuccessful: true,
+          responseBody: { accountNumber: "0123456789", accountName: "Sadiq Musa", bankCode: "058" },
+        });
+      }
+      if (u.endsWith("/api/v2/disbursements/single")) {
+        lastTransferBody = JSON.parse(String(init?.body || "{}"));
+        return Response.json({
+          requestSuccessful: true,
+          responseBody: { reference: "MNFY-REF-1", status: "SUCCESS", fee: 25 },
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const monnify = new MonnifyBaasAdapter({
+      apiKey: "MK_TEST_sample",
+      secretKey: "sec_monnify",
+      contractCode: "100693834652",
+      fetchImpl: mockFetch,
+    });
+
+    const nuban = await monnify.issueVirtualNuban("u3", "Sadiq Scholar");
+    assert.equal(nuban.accountNumber, "8123456780");
+    assert.equal(nuban.bankName, "Moniepoint Microfinance Bank");
+    assert.equal(nuban.providerAccountRef, "atlas_u3");
+
+    const enquiry = await monnify.resolveAccountName("058", "0123456789");
+    assert.equal(enquiry?.accountName, "SADIQ MUSA");
+
+    const trf = await monnify.executeNipTransfer({
+      bankCode: "058",
+      accountNumber: "0123456789",
+      amountKobo: 1_500_000,
+      reference: "NIP-MNFY-1",
+      recipientName: "SADIQ MUSA",
+      narration: "Books",
+    });
+    assert.equal(trf.status, "COMPLETED");
+    assert.equal(trf.feeKobo, 2500);
+    assert.equal(lastTransferBody.destinationAccountName, "SADIQ MUSA");
+    assert.equal(lastTransferBody.amount, 15000);
+    // Token cached across all 3 calls -> only 1 OAuth login request!
+    assert.equal(authCalls, 1);
+
+    const raw = JSON.stringify({ eventType: "SUCCESSFUL_TRANSACTION" });
+    const sig = createHmac("sha512", "sec_monnify").update(raw).digest("hex");
+    assert.equal(verifyMonnifyWebhookSignature(raw, sig, "sec_monnify"), true);
+    assert.equal(verifyMonnifyWebhookSignature(raw, "tampered", "sec_monnify"), false);
   });
 
   it("VtpassBillsClient and DojahKycClient handle live REST responses cleanly", async () => {

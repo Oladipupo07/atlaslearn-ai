@@ -62,7 +62,7 @@ export interface KycCheckResult {
  * Supports SandboxBaasAdapter (zero-config dev/test) as well as live Anchor & Bloc adapters.
  */
 export interface BankingProviderAdapter {
-  readonly providerName: "sandbox" | "anchor" | "bloc" | "safehaven";
+  readonly providerName: "sandbox" | "monnify" | "anchor" | "bloc" | "safehaven";
   issueVirtualNuban(userId: string, holderName?: string): Promise<VirtualNubanResult>;
   resolveAccountName(bankCode: string, accountNumber: string): Promise<NameEnquiryResult | null>;
   executeNipTransfer(params: {

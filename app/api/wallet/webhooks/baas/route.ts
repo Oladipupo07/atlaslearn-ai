@@ -5,6 +5,7 @@ import { handleBankingApiError } from "@/lib/banking/http";
 import { depositByAccountNumber, reconcileTransferWebhook } from "@/lib/banking/ledger";
 import { verifyAnchorWebhookSignature } from "@/lib/banking/providers/anchor";
 import { verifyBlocWebhookSignature } from "@/lib/banking/providers/bloc";
+import { verifyMonnifyWebhookSignature } from "@/lib/banking/providers/monnify";
 
 interface NormalizedWebhookEvent {
   kind: "DEPOSIT" | "TRANSFER_SETTLED" | "TRANSFER_REVERSED" | "IGNORED";
@@ -27,22 +28,27 @@ function verifyGenericSignature(rawBody: string, headerSig: string, secret: stri
 }
 
 function verifyIncomingSignature(req: Request, rawBody: string): { provider: string; valid: boolean } {
+  const monnifySig = req.headers.get("monnify-signature");
   const anchorSig = req.headers.get("x-anchor-signature");
   const blocSig = req.headers.get("x-bloc-signature");
   const genericSig = req.headers.get("x-atlas-webhook-signature");
 
+  const monnifySecret = process.env.MONNIFY_SECRET_KEY?.trim();
   const anchorSecret = process.env.ANCHOR_WEBHOOK_SECRET?.trim();
   const blocSecret = process.env.BLOC_WEBHOOK_SECRET?.trim();
   const genericSecret = process.env.BAAS_WEBHOOK_SECRET?.trim();
 
-  if (!anchorSecret && !blocSecret && !genericSecret) {
+  if (!monnifySecret && !anchorSecret && !blocSecret && !genericSecret) {
     throw new BankingError(
-      "Webhook secret is not configured on the server (set ANCHOR_WEBHOOK_SECRET, BLOC_WEBHOOK_SECRET, or BAAS_WEBHOOK_SECRET).",
+      "Webhook secret is not configured on the server (set MONNIFY_SECRET_KEY, ANCHOR_WEBHOOK_SECRET, BLOC_WEBHOOK_SECRET, or BAAS_WEBHOOK_SECRET).",
       503,
       "WEBHOOK_SECRET_NOT_CONFIGURED"
     );
   }
 
+  if (monnifySig && monnifySecret) {
+    return { provider: "monnify", valid: verifyMonnifyWebhookSignature(rawBody, monnifySig, monnifySecret) };
+  }
   if (anchorSig && anchorSecret) {
     return { provider: "anchor", valid: verifyAnchorWebhookSignature(rawBody, anchorSig, anchorSecret) };
   }
@@ -57,11 +63,69 @@ function verifyIncomingSignature(req: Request, rawBody: string): { provider: str
 }
 
 function normalizeWebhookPayload(payload: Record<string, unknown>): NormalizedWebhookEvent {
+  // 1. Monnify webhook payload format ({ eventType, eventData })
+  const monnifyEventType = typeof payload.eventType === "string" ? payload.eventType.toUpperCase() : "";
+  if (monnifyEventType && payload.eventData && typeof payload.eventData === "object") {
+    const ed = payload.eventData as Record<string, unknown>;
+
+    if (monnifyEventType === "SUCCESSFUL_TRANSACTION") {
+      const destInfo = (ed.destinationAccountInformation as Record<string, unknown> | undefined) || {};
+      const acctDetails = (ed.accountDetails as Record<string, unknown> | undefined) || {};
+      const sources = Array.isArray(ed.paymentSourceInformation)
+        ? (ed.paymentSourceInformation[0] as Record<string, unknown> | undefined)
+        : undefined;
+      const customer = (ed.customer as Record<string, unknown> | undefined) || {};
+
+      const accountNumber = String(
+        destInfo.accountNumber || acctDetails.accountNumber || ed.accountNumber || ""
+      ).trim();
+      const amountNaira = Number(ed.amountPaid ?? ed.settlementAmount ?? 0);
+      const amountKobo = Math.round(amountNaira * 100);
+      const ref = String(
+        ed.transactionReference || ed.paymentReference || `mnfy_${Date.now()}`
+      ).trim();
+
+      if (/^\d{10}$/.test(accountNumber) && amountKobo > 0) {
+        return {
+          kind: "DEPOSIT",
+          accountNumber,
+          amountKobo,
+          senderName: String(
+            sources?.accountName || customer.name || "Monnify Inbound Sender"
+          ).slice(0, 80),
+          senderBank: String(sources?.bankName || destInfo.bankName || "Monnify NIP").slice(0, 60),
+          narration: String(ed.paymentDescription || "Inbound Reserved Account Transfer").slice(
+            0,
+            140
+          ),
+          reference: ref,
+          idempotencyKey: `wh:mnfy:${ref}`,
+        };
+      }
+    }
+
+    if (monnifyEventType === "SUCCESSFUL_DISBURSEMENT") {
+      const ref = String(ed.reference || "").trim();
+      if (ref) return { kind: "TRANSFER_SETTLED", reference: ref };
+    }
+
+    if (monnifyEventType === "FAILED_DISBURSEMENT" || monnifyEventType === "REVERSED_DISBURSEMENT") {
+      const ref = String(ed.reference || "").trim();
+      if (ref) {
+        return {
+          kind: "TRANSFER_REVERSED",
+          reference: ref,
+          reason: String(ed.transactionDescription || "Monnify disbursement failed/reversed"),
+        };
+      }
+    }
+  }
+
+  // 2. Anchor / Bloc / Sandbox webhook payload format
   const eventName = String(payload.event || payload.type || "").toLowerCase();
   const data = (payload.data as Record<string, unknown> | undefined) || payload;
   const attrs = (data.attributes as Record<string, unknown> | undefined) || data;
 
-  // Inbound Virtual NUBAN Credit (Anchor: payment.settled / deposit.settled, Bloc: transaction.credit / account.credited)
   if (
     eventName.includes("deposit") ||
     eventName.includes("payment.settled") ||
@@ -97,7 +161,6 @@ function normalizeWebhookPayload(payload: Record<string, unknown>): NormalizedWe
     }
   }
 
-  // Outbound NIP Transfer Settlement or Reversal
   if (eventName.includes("transfer")) {
     const reference = String(attrs.reference || data.reference || "").trim();
     if (!reference) return { kind: "IGNORED" };
@@ -118,7 +181,7 @@ function normalizeWebhookPayload(payload: Record<string, unknown>): NormalizedWe
 }
 
 /**
- * Signed inbound BaaS webhook endpoint (Anchor / Bloc / Sandbox).
+ * Signed inbound BaaS webhook endpoint (Monnify / Anchor / Bloc / Sandbox).
  * Reconciles inbound NUBAN deposits and outbound NIP transfer settlements/reversals idempotently.
  */
 export async function POST(req: Request) {

@@ -200,7 +200,10 @@ function mapWalletRow(row: WalletRow): WalletAccountRecord {
     failedPinAttempts: Number(row.failedPinAttempts || 0),
     pinLockedUntil: row.pinLockedUntil ? toIso(row.pinLockedUntil) : null,
     provider:
-      row.provider === "anchor" || row.provider === "bloc" || row.provider === "safehaven"
+      row.provider === "monnify" ||
+      row.provider === "anchor" ||
+      row.provider === "bloc" ||
+      row.provider === "safehaven"
         ? row.provider
         : "sandbox",
     createdAt: toIso(row.createdAt),
@@ -320,33 +323,31 @@ async function getDailyOutflowKobo(client: PgClientLike, walletId: string): Prom
 }
 
 async function loadSnapshot(client: PgClientLike, account: WalletAccountRecord): Promise<WalletSnapshot> {
-  const [txRes, ledgerRes, totalsRes, vaultRes, dailyUsed] = await Promise.all([
-    client.query<TxRow>(
-      `SELECT * FROM "BankTransaction" WHERE "walletId" = $1 ORDER BY "createdAt" DESC LIMIT 50`,
-      [account.id]
-    ),
-    client.query<LedgerRow>(
-      `SELECT le.*, bt."reference"
-       FROM "LedgerEntry" le
-       JOIN "BankTransaction" bt ON bt."id" = le."transactionId"
-       WHERE le."walletId" = $1
-       ORDER BY le."createdAt" DESC
-       LIMIT 100`,
-      [account.id]
-    ),
-    client.query<{ direction: "DEBIT" | "CREDIT"; total: string }>(
-      `SELECT "direction", COALESCE(SUM("amountKobo"), 0) AS total
-       FROM "LedgerEntry"
-       WHERE "walletId" = $1
-       GROUP BY "direction"`,
-      [account.id]
-    ),
-    client.query<VaultRow>(
-      `SELECT * FROM "SavingsVault" WHERE "walletId" = $1 ORDER BY "createdAt" DESC`,
-      [account.id]
-    ),
-    getDailyOutflowKobo(client, account.id),
-  ]);
+  const txRes = await client.query<TxRow>(
+    `SELECT * FROM "BankTransaction" WHERE "walletId" = $1 ORDER BY "createdAt" DESC LIMIT 50`,
+    [account.id]
+  );
+  const ledgerRes = await client.query<LedgerRow>(
+    `SELECT le.*, bt."reference"
+     FROM "LedgerEntry" le
+     JOIN "BankTransaction" bt ON bt."id" = le."transactionId"
+     WHERE le."walletId" = $1
+     ORDER BY le."createdAt" DESC
+     LIMIT 100`,
+    [account.id]
+  );
+  const totalsRes = await client.query<{ direction: "DEBIT" | "CREDIT"; total: string }>(
+    `SELECT "direction", COALESCE(SUM("amountKobo"), 0) AS total
+     FROM "LedgerEntry"
+     WHERE "walletId" = $1
+     GROUP BY "direction"`,
+    [account.id]
+  );
+  const vaultRes = await client.query<VaultRow>(
+    `SELECT * FROM "SavingsVault" WHERE "walletId" = $1 ORDER BY "createdAt" DESC`,
+    [account.id]
+  );
+  const dailyUsed = await getDailyOutflowKobo(client, account.id);
 
   let totalDebitsKobo = 0;
   let totalCreditsKobo = 0;
