@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Instrument_Serif, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
-import { FloatingThemeToggle } from "@/components/theme-toggle";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { StreakProvider } from "@/contexts/StreakContext";
 import { GamificationProvider } from "@/contexts/GamificationContext";
@@ -10,24 +9,34 @@ import GlobalChatbot from "@/components/GlobalChatbot";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { OfflineServiceWorker } from "@/components/OfflineServiceWorker";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const jakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const instrumentSerif = Instrument_Serif({
+  variable: "--font-serif",
   subsets: ["latin"],
+  weight: ["400"],
+  style: ["normal", "italic"],
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-mono",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 export const metadata: Metadata = {
-  title: "AtlasLearn AI - Your Finance Tutor",
-  description: "AI-powered financial literacy platform for students",
+  title: "AtlasLearn AI — Digital Banking & Personal Finance OS",
+  description:
+    "Private-bank precision for Nigerian students and young professionals: Virtual NUBAN banking, ACID double-entry ledger, real-time Scam Shield, and offline-first AI financial coaching.",
   manifest: "/manifest.json",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#10b981",
+  themeColor: "#090a0c",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -47,7 +56,7 @@ export default function RootLayout({
       </head>
       <body
         suppressHydrationWarning
-        className={`${geistSans.variable} ${geistMono.variable} min-h-screen flex flex-col font-sans antialiased`}
+        className={`${jakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} min-h-screen flex flex-col font-sans antialiased`}
       >
         <ThemeProvider
           attribute="class"
@@ -60,7 +69,6 @@ export default function RootLayout({
               <GamificationProvider>
                 <OfflineServiceWorker />
                 {children}
-                <FloatingThemeToggle />
                 <GlobalChatbot />
                 <PWAInstallPrompt />
               </GamificationProvider>

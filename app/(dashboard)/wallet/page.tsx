@@ -603,41 +603,39 @@ export default function WalletPage() {
       )}
 
       {/* Hero Virtual NUBAN Banking Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 rounded-3xl border border-primary/25 bg-gradient-to-br from-emerald-950/80 via-card to-card p-6 md:p-7 shadow-xl relative overflow-hidden">
-          <div className="absolute -right-12 -top-12 w-52 h-52 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
-
-          <div className="flex items-start justify-between gap-3 flex-wrap relative z-10">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 bank-card-surface rounded-2xl p-6 md:p-7 relative overflow-hidden">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
+              <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-emerald-400">
                 <Landmark className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-primary">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.16em] text-emerald-400">
                     {account.bankName}
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-white/10 text-zinc-200 border border-white/10">
                     {runtimeMode && runtimeMode.provider !== "sandbox"
-                      ? `Live ${runtimeMode.provider.toUpperCase()} Rail`
+                      ? `${runtimeMode.provider.toUpperCase()} LIVE`
                       : runtimeMode?.storage === "postgres"
-                        ? "Stage 3 PostgreSQL + Sandbox"
-                        : "Stage 3 Ready (Sandbox)"}
+                        ? "NEON POSTGRES"
+                        : "SANDBOX"}
                   </span>
                 </div>
-                <p className="text-xs text-muted-foreground mt-0.5">{account.holderName}</p>
+                <p className="text-xs text-zinc-400 mt-0.5">{account.holderName}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-card/80 border border-border text-foreground">
-                <BadgeCheck className="w-3.5 h-3.5 text-primary" />
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2.5 py-1 rounded-md bg-white/10 border border-white/10 text-zinc-100">
+                <BadgeCheck className="w-3.5 h-3.5 text-emerald-400" />
                 {tierPolicy.label}
               </span>
               <button
                 type="button"
                 onClick={loadWallet}
-                className="p-2 rounded-xl border border-border bg-card/70 hover:bg-muted transition"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 text-zinc-200 transition-colors"
                 title="Refresh ledger"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -645,39 +643,39 @@ export default function WalletPage() {
             </div>
           </div>
 
-          <div className="mt-6 flex flex-col sm:flex-row sm:items-end justify-between gap-5 relative z-10">
+          <div className="mt-7 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
             <div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium">
+              <div className="flex items-center gap-2 text-xs text-zinc-400 font-medium">
                 <span>Available Naira Balance</span>
                 <button
                   type="button"
                   onClick={() => setHideBalance((v) => !v)}
-                  className="hover:text-foreground transition"
+                  className="hover:text-white transition-colors"
                   aria-label="Toggle balance visibility"
                 >
                   {hideBalance ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <p className="text-3xl md:text-4xl font-black tracking-tight tabular-nums mt-1">
+              <p className="text-3xl md:text-4xl font-bold font-mono tracking-tight tabular-nums text-white mt-1.5">
                 {hideBalance ? "₦••••••" : formatNairaFromKobo(account.balanceKobo)}
               </p>
-              <div className="flex items-center gap-3 mt-3 flex-wrap">
+              <div className="flex items-center gap-3 mt-4 flex-wrap">
                 <button
                   type="button"
                   onClick={handleCopyNuban}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-background/70 border border-border hover:border-primary/40 text-xs font-mono transition"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 hover:bg-white/15 text-xs font-mono text-zinc-100 transition-colors"
                 >
-                  <span className="text-muted-foreground">NUBAN:</span>
-                  <span className="font-bold text-foreground">{account.accountNumber}</span>
+                  <span className="text-zinc-400">NUBAN</span>
+                  <span className="font-bold tracking-wider">{account.accountNumber}</span>
                   {copiedNuban ? (
-                    <Check className="w-3.5 h-3.5 text-primary" />
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-muted-foreground" />
+                    <Copy className="w-3.5 h-3.5 text-zinc-400" />
                   )}
                 </button>
-                <span className="text-xs text-muted-foreground">
-                  Locked in Vaults:{" "}
-                  <strong className="text-foreground font-mono">
+                <span className="text-xs text-zinc-400">
+                  Vaults{" "}
+                  <strong className="text-emerald-400 font-mono tabular-nums">
                     {hideBalance ? "₦••••" : formatNairaFromKobo(account.totalVaultBalanceKobo)}
                   </strong>
                 </span>
@@ -689,7 +687,7 @@ export default function WalletPage() {
                 <button
                   type="button"
                   onClick={handleCopyNuban}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition shadow-md shadow-primary/20"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold hover:bg-emerald-400 transition-colors"
                 >
                   {copiedNuban ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   {copiedNuban ? "NUBAN Copied" : "Copy NUBAN to Fund"}
@@ -698,7 +696,7 @@ export default function WalletPage() {
                 <button
                   type="button"
                   onClick={() => setShowDepositModal(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-95 transition shadow-md shadow-primary/20"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold hover:bg-emerald-400 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   Fund Wallet
@@ -707,9 +705,9 @@ export default function WalletPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("transfer")}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-colors"
               >
-                <Send className="w-3.5 h-3.5 text-primary" />
+                <Send className="w-3.5 h-3.5 text-emerald-400" />
                 Transfer
               </button>
             </div>
@@ -717,15 +715,15 @@ export default function WalletPage() {
         </div>
 
         {/* Right Telemetry Card: Daily CBN Limit + Double-Entry Proof */}
-        <div className="surface-card rounded-3xl p-6 flex flex-col justify-between space-y-5">
+        <div className="surface-card rounded-2xl p-6 flex flex-col justify-between gap-5">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                CBN Daily Outflow Limit
+              <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+                CBN Daily Limit
               </span>
-              <span className="text-xs font-mono font-bold text-primary">{dailyPct}%</span>
+              <span className="text-xs font-mono font-bold text-primary tabular-nums">{dailyPct}%</span>
             </div>
-            <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
               <div
                 className={cn(
                   "h-full rounded-full transition-all duration-500",
@@ -734,34 +732,34 @@ export default function WalletPage() {
                 style={{ width: `${dailyPct}%` }}
               />
             </div>
-            <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-              <span>Used: {formatNairaFromKobo(account.dailyOutflowUsedKobo)}</span>
-              <span>Limit: {formatNairaFromKobo(account.dailyOutflowLimitKobo)}</span>
+            <div className="flex justify-between text-[11px] font-mono text-muted-foreground tabular-nums">
+              <span>Used {formatNairaFromKobo(account.dailyOutflowUsedKobo)}</span>
+              <span>Cap {formatNairaFromKobo(account.dailyOutflowLimitKobo)}</span>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-1.5">
+          <div className="pt-4 border-t border-border space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-foreground flex items-center gap-1.5">
                 <BookOpenCheck className="w-4 h-4 text-primary" />
-                Double-Entry Integrity
+                Double-Entry Audit
               </span>
               <span
                 className={cn(
-                  "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                  "text-[10px] font-mono font-bold px-2 py-0.5 rounded",
                   snapshot.ledgerBalanced
-                    ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
-                    : "bg-destructive/10 text-destructive border-destructive/20"
+                    ? "bg-primary/10 text-primary"
+                    : "bg-destructive/10 text-destructive"
                 )}
               >
-                {snapshot.ledgerBalanced ? "BALANCED" : "IMBALANCED"}
+                {snapshot.ledgerBalanced ? "BALANCED" : "DRIFT"}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground font-mono">
-              Debits = Credits = {formatNairaFromKobo(snapshot.totalDebitsKobo)}
+            <p className="text-[11px] text-foreground font-mono tabular-nums">
+              DR = CR = {formatNairaFromKobo(snapshot.totalDebitsKobo)}
             </p>
             <p className="text-[11px] text-muted-foreground">
-              Integer kobo accounting • Idempotency enforced • Auto-syncs to Budget Ledger
+              Integer kobo ledger · Idempotent · Auto-synced
             </p>
           </div>
         </div>

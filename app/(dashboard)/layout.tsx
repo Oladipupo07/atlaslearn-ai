@@ -6,51 +6,50 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useStreak } from "@/contexts/StreakContext";
 import { useGamification } from "@/contexts/GamificationContext";
 import { Sidebar, MobileNav } from "@/components/navigation";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   WifiOff,
   Flame,
-  Sparkles,
-  Wallet,
+  Landmark,
   Bot,
-  ShieldCheck,
 } from "lucide-react";
 
 const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   "/dashboard": {
-    title: "Financial Command Center",
-    subtitle: "Real-time cash flow telemetry, growth milestones, and AI insights",
+    title: "Overview",
+    subtitle: "Cash flow telemetry, savings velocity, and daily intelligence",
   },
   "/wallet": {
     title: "AtlasBank Digital Wallet",
-    subtitle: "Virtual NUBAN, NIP transfers with Scam Shield, bill payments & locked vaults",
+    subtitle: "Virtual NUBAN, NIP transfers with Scam Shield, bills & locked vaults",
   },
   "/budget": {
     title: "Budget & Expense Ledger",
-    subtitle: "Daily income allocation, category tracking, and savings velocity",
+    subtitle: "Daily income allocation, recurring bills, and spending breakdown",
   },
   "/roadmap": {
     title: "30-Day Financial Roadmap",
-    subtitle: "Structured weekly execution plan tailored to your financial goals",
+    subtitle: "Structured weekly execution plan tailored to your goals",
   },
   "/report": {
-    title: "Financial Health Report Card",
+    title: "Financial Health Report",
     subtitle: "Multi-dimensional credit & habit grading across 5 core pillars",
   },
   "/chatbot": {
     title: "Atlas AI Coach",
-    subtitle: "Context-aware personal finance advisor powered by your live ledger",
+    subtitle: "Context-aware personal finance advisor synced to your ledger",
   },
   "/quiz": {
     title: "Financial IQ Assessment",
-    subtitle: "Timed scenario challenges to benchmark and grow your financial literacy",
+    subtitle: "Timed scenario challenges to compound your financial literacy",
   },
   "/scam-checker": {
     title: "Scam & Phishing Shield",
-    subtitle: "Heuristic and AI threat analysis for SMS, WhatsApp, and investment offers",
+    subtitle: "Real-time heuristic and AI threat analysis for SMS & investment pitches",
   },
   "/profile": {
-    title: "Scholar Profile & Achievements",
-    subtitle: "Your XP progression, unlocked credentials, and consistency records",
+    title: "Scholar Profile",
+    subtitle: "XP progression, earned badges, and streak consistency",
   },
 };
 
@@ -59,7 +58,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { isGuest, isOnline } = useAuth();
+  const { isOnline } = useAuth();
   const { streak } = useStreak();
   const { progress } = useGamification();
   const pathname = usePathname();
@@ -70,62 +69,54 @@ export default function DashboardLayout({
   };
 
   return (
-    <div className="flex min-h-screen bg-background bg-grid-pattern">
+    <div className="flex min-h-screen bg-background">
       <Sidebar />
       <MobileNav />
-      <main className="flex-1 md:pl-64 flex flex-col pt-14 md:pt-0 min-w-0">
+      <main className="flex-1 md:pl-60 flex flex-col pt-14 pb-20 md:pt-0 md:pb-0 min-w-0">
         {/* Desktop Top Utility Header */}
-        <header className="hidden md:flex h-16 border-b border-border bg-background/80 backdrop-blur-xl px-8 items-center justify-between sticky top-0 z-20 print:hidden">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-foreground tracking-tight truncate">
+        <header className="hidden md:flex h-14 glass px-7 items-center justify-between sticky top-0 z-20 print:hidden">
+          <div className="flex items-baseline gap-3 min-w-0">
+            <h1 className="text-sm font-bold text-foreground tracking-tight truncate">
               {currentMeta.title}
-            </h2>
-            <p className="text-xs text-muted-foreground truncate">
+            </h1>
+            <span className="hidden xl:inline text-xs text-muted-foreground truncate">
               {currentMeta.subtitle}
-            </p>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {isGuest && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-muted text-muted-foreground border border-border">
-                <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                Local Vault Active
-              </span>
-            )}
-
+          <div className="flex items-center gap-2 shrink-0">
             <Link
-              href="/budget"
+              href="/wallet"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-border bg-card hover:bg-muted text-foreground transition-colors"
             >
-              <Wallet className="w-3.5 h-3.5 text-primary" />
-              <span>Ledger</span>
+              <Landmark className="w-3.5 h-3.5 text-primary" />
+              <span>AtlasBank</span>
             </Link>
 
             <Link
               href="/chatbot"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:opacity-95 transition-opacity shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:opacity-95 transition-opacity"
             >
               <Bot className="w-3.5 h-3.5" />
               <span>Ask Coach</span>
             </Link>
 
-            <div className="h-4 w-px bg-border mx-0.5" />
+            <div className="h-4 w-px bg-border mx-1" />
 
             <Link
               href="/profile"
-              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted transition-colors text-xs font-semibold tabular-nums"
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted transition-colors text-xs font-mono font-semibold tabular-nums"
               title="XP & Active Streak"
             >
-              <span className="inline-flex items-center gap-1 text-primary">
-                <Sparkles className="w-3.5 h-3.5" />
-                {progress.xp} XP
-              </span>
-              <span className="text-border">•</span>
-              <span className="inline-flex items-center gap-1 text-orange-500">
-                <Flame className="w-3.5 h-3.5 fill-current" />
+              <span className="text-primary">{progress.xp} XP</span>
+              <span className="text-border">/</span>
+              <span className="inline-flex items-center gap-1 text-amber-500">
+                <Flame className="w-3 h-3 fill-current" />
                 {streak?.currentStreak ?? 0}d
               </span>
             </Link>
+
+            <ThemeToggle />
           </div>
         </header>
 
@@ -134,12 +125,12 @@ export default function DashboardLayout({
           <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-xs font-medium text-amber-500 flex items-center justify-center gap-2 print:hidden">
             <WifiOff className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Offline Mode — All ledgers, quizzes, roadmaps, report cards, and AI coaching are running locally on your device.
+              Offline Mode — All ledgers, quizzes, roadmaps, report cards, and Scam Shield run locally on your device.
             </span>
           </div>
         )}
 
-        <div className="flex-1 w-full max-w-7xl mx-auto p-4 md:p-8 flex flex-col">
+        <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 md:px-8 py-6 md:py-8 flex flex-col">
           {children}
         </div>
       </main>

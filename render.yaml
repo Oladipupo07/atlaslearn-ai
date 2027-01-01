@@ -1,0 +1,28 @@
+# 1-Click Live Deployment Blueprint for Render (https://render.com)
+# Deploy directly from GitHub: https://render.com/deploy?repo=https://github.com/Oladipupo07/atlaslearn-ai
+services:
+  - type: web
+    name: atlaslearn-ai
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: BAAS_PROVIDER
+        value: monnify
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: MONNIFY_API_KEY
+        sync: false
+      - key: MONNIFY_SECRET_KEY
+        sync: false
+      - key: MONNIFY_CONTRACT_CODE
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

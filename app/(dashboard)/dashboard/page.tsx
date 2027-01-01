@@ -15,7 +15,6 @@ import {
   Wallet,
   TrendingDown,
   PiggyBank,
-  Flame,
   Map,
   ClipboardList,
   Bot,
@@ -32,7 +31,6 @@ import { BankingEngine } from "@/lib/banking-service";
 import { LinkedBankAccount } from "@/types/banking";
 import { useGamification } from "@/contexts/GamificationContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { useStreak } from "@/contexts/StreakContext";
 import { getScopedItem, listScopedBudgetDates } from "@/lib/storage";
 import { doc, collection, onSnapshot, query, orderBy } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
@@ -72,7 +70,6 @@ const DAILY_TIPS = [
 export default function DashboardPage() {
   const router = useRouter();
   const { user, isGuest, guestName } = useAuth();
-  const { streak } = useStreak();
   const { challenge, completeChallenge } = useGamification();
 
   // Firestore & LocalStorage sync states
@@ -332,38 +329,36 @@ export default function DashboardPage() {
       className="space-y-6 pb-12"
     >
       {/* Executive Header Row */}
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 border-b border-border pb-5">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 border-b border-border pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-primary">
-              Executive Summary
-            </span>
-            <span className="text-border">•</span>
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {new Date().toLocaleDateString(undefined, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </span>
-          </div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight mt-1">
-            Welcome back, {firstName}
+          <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-muted-foreground">
+            {new Date().toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+          </p>
+          <h1 className="text-2xl md:text-3xl font-extrabold tracking-[-0.03em] mt-1">
+            Welcome back,{" "}
+            <span className="font-serif-display italic font-normal text-primary">{firstName}</span>
           </h1>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <div className="inline-flex items-center gap-2 surface-card px-3.5 py-2 rounded-xl text-xs font-semibold tabular-nums">
-            <Flame className="w-4 h-4 text-orange-500 fill-orange-500" />
-            <span>{streak?.currentStreak ?? 0} Day Streak</span>
-          </div>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <Link
+            href="/wallet"
+            className="inline-flex items-center gap-1.5 surface-card hover:bg-muted px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors"
+          >
+            <Building2 className="w-3.5 h-3.5 text-primary" />
+            <span>Open AtlasBank</span>
+          </Link>
           <Link
             href="/report"
-            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground hover:opacity-95 px-4 py-2 rounded-xl text-xs font-semibold transition-all shadow-xs"
+            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground hover:opacity-95 px-4 py-2 rounded-xl text-xs font-semibold transition-opacity"
           >
             <ClipboardList className="w-3.5 h-3.5" />
-            <span>Run Audit</span>
+            <span>Run Health Audit</span>
           </Link>
         </div>
       </div>
